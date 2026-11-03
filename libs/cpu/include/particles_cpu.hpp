@@ -27,7 +27,7 @@ int pepc_distribution_cpu(t_particle **particles, ExecConfig &cfg, MPI_Comm comm
 
 int allocate_particle(t_particle **particle_array, int count);
 int generate_particles_keys(t_particle *particle_array, int count, double box_length,
-                            double domain_x = 0.0, double domain_y = 0.0, double domain_z = 0.0);
+                            double domain_x = 0.0, double domain_y = 0.0, double domain_z = 0.0, int max_depth = DEFAULT_MAX_DEPTH);
 void sort_particles_by_key_cpu(t_particle *particles, int count);
 
 void discover_splitters_cpu(t_particle *particles, int local_n, std::vector<unsigned long long> &splitters_out);

@@ -12,6 +12,10 @@ This runs the C++ tests, 14 Python validator tests, and CPU end-to-end tests
 with 1, 2, and 4 MPI ranks. Each end-to-end test uses five generated PEPC
 fixtures and the bundled 10,000-particle snapshot.
 
+Additional four-rank tests exercise `(ncrit, maxdepth)` values `(64,3)`,
+`(1,1)`, `(2,20)` and `(64,15)`. The same tests are registered for GPU when
+`P_SFC_TEST_GPU=ON`. Both implementations now default to `ncrit=1`, `maxdepth=15`.
+
 Enable GPU end-to-end tests on a machine with working CUDA and CUDA-aware MPI:
 
 ```bash
@@ -29,6 +33,11 @@ python3 py_apps/run_tree_correctness.py --device gpu \
 
 The runner uses temporary output directories. Add `--output-dir results/tests/edge_cases`
 to retain fixtures and generated files in a unique subdirectory.
+
+Pass `--ncrit 64 --maxdepth 10` to the runner to test another combination.
+For existing CPU `.tree` files, pass matching `--ncrit 64 --max-depth 10` to
+`verify_tree_file.py`: this legacy file format does not store those parameters.
+GPU `.gtree` files already store both parameters and the validator reads them.
 
 ## Checks
 
@@ -75,3 +84,5 @@ their particle files and PEPC input, and runs the edge cases with up to four
 ranks per device. Set `RUN_EDGE_CASES=0` to skip that additional fixture suite.
 GPU runs enable the replica check. Artifacts stay under `results/tests/` or
 `P_SFC_OUTPUT_DIR`.
+Set `NCRIT` and `MAXDEPTH` to apply the same settings to the cluster binaries,
+edge-case runner, and CPU reference validator.

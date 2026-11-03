@@ -39,7 +39,7 @@ for dist in "${DISTS[@]}"; do
         --ntasks="$np" \
         --ntasks-per-node="$tasks_per_node" \
         --gpus-per-task=1 \
-        "$PROJECT_ROOT/build/src/gpu_mpi_p_sfc_exe" "$dist" "$PP" "$seed" "$MODE" table "$INPUT_FILE"
+        "$PROJECT_ROOT/build/src/gpu_mpi_p_sfc_exe" "$dist" "$PP" "$seed" "$MODE" table "$INPUT_FILE" --ncrit "${NCRIT:-1}" --maxdepth "${MAXDEPTH:-15}"
 
       generated=("$P_SFC_OUTPUT_DIR"/particle_file_gpu_n"${np}"_*.par)
       if ((${#generated[@]} != 1)); then
@@ -68,6 +68,7 @@ if [[ "${RUN_EDGE_CASES:-1}" == 1 ]]; then
     edge_tasks=$(( edge_np < GPU_PER_NODE ? edge_np : GPU_PER_NODE ))
     "${PYTHON:-python3}" "$PROJECT_ROOT/py_apps/run_tree_correctness.py" \
         --device gpu --executable "$PROJECT_ROOT/build/src/gpu_mpi_p_sfc_exe" \
+        --ncrit "${NCRIT:-1}" --maxdepth "${MAXDEPTH:-15}" \
         --ranks "$edge_np" --launcher srun --rank-flag=-n \
         --launcher-arg="--nodes=$edge_nodes" --launcher-arg="--ntasks-per-node=$edge_tasks" \
         --launcher-arg=--gpus-per-task=1 \

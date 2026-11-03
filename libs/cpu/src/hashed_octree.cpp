@@ -10,7 +10,7 @@
 
 namespace
 {
-static_assert(3 * MAX_DEPTH < 63, "MAX_DEPTH does not fit in a 64-bit Morton key");
+static_assert(3 * MORTON_MAX_DEPTH < 63, "Morton key depth exceeds 64 bits");
 
 struct PendingNode
 {
@@ -19,9 +19,9 @@ struct PendingNode
     int end;
 };
 
-inline int octant_at_level(const t_particle &particle, int level)
+inline int octant_at_level(const t_particle &particle, int level, int max_depth)
 {
-    const int shift = 3 * (MAX_DEPTH - level);
+    const int shift = 3 * (max_depth - level);
     return static_cast<int>((static_cast<unsigned long long>(particle.key) >> shift) & 0x7ull);
 }
 
@@ -86,9 +86,9 @@ int build_local_hashed_octree(HashedOctree &tree,
                               const t_particle *particles,
                               int count,
                               int owner_rank,
-                              const KeyInterval *rank_interval)
+                              const KeyInterval *rank_interval, int ncrit, int max_depth)
 {
-    if (count < 0 || (count > 0 && particles == nullptr))
+    if (ncrit < 1 || max_depth < 1 || max_depth > MORTON_MAX_DEPTH || count < 0 || (count > 0 && particles == nullptr))
         return 1;
 
     if (count > 1 && !std::is_sorted(
@@ -130,7 +130,7 @@ int build_local_hashed_octree(HashedOctree &tree,
         pending.pop_back();
 
         const int child_level = tree.nodes[current.node_index].level + 1;
-        if (child_level > MAX_DEPTH)
+        if (child_level > max_depth)
         {
             tree.nodes[current.node_index].is_leaf = true;
             continue;
@@ -144,7 +144,7 @@ int build_local_hashed_octree(HashedOctree &tree,
         {
             const int child_begin = cursor;
             while (cursor < current.end &&
-                   octant_at_level(particles[cursor], child_level) == octant)
+                   octant_at_level(particles[cursor], child_level, max_depth) == octant)
                 ++cursor;
 
             if (cursor == child_begin)
@@ -158,11 +158,11 @@ int build_local_hashed_octree(HashedOctree &tree,
             child.parent = current.node_index;
             child.particle_begin = child_begin;
             child.particle_count = static_cast<unsigned long long>(cursor - child_begin);
-            const bool particle_is_alone = child.particle_count == 1;
+            const bool occupancy_fits = child.particle_count <= static_cast<unsigned long long>(ncrit);
             const bool cell_belongs_to_rank = !rank_interval || range_inside(
-                node_morton_range(child.key, child.level), *rank_interval);
-            child.is_leaf = (particle_is_alone && cell_belongs_to_rank) ||
-                            child_level == MAX_DEPTH;
+                node_morton_range(child.key, child.level, max_depth), *rank_interval);
+            child.is_leaf = (occupancy_fits && cell_belongs_to_rank) ||
+                            child_level == max_depth;
             child.children_available = true;
 
             const int child_index = static_cast<int>(tree.nodes.size());
@@ -196,9 +196,10 @@ int build_local_hashed_octree(HashedOctree &tree,
 KeyInterval get_rank_key_interval(
     int rank,
     int nprocs,
-    const std::vector<unsigned long long> &splitters)
+    const std::vector<unsigned long long> &splitters, int max_depth)
 {
-    const std::uint64_t key_space_end = 1ull << (3 * MAX_DEPTH);
+    if (max_depth < 1 || max_depth > MORTON_MAX_DEPTH) return {};
+    const std::uint64_t key_space_end = 1ull << (3 * max_depth);
     if (rank < 0 || rank >= nprocs || nprocs < 1 ||
         splitters.size() != static_cast<std::size_t>(nprocs - 1) ||
         !std::is_sorted(splitters.begin(), splitters.end()) ||
@@ -213,9 +214,9 @@ KeyInterval get_rank_key_interval(
     return interval;
 }
 
-MortonRange node_morton_range(std::uint64_t node_key, int node_level)
+MortonRange node_morton_range(std::uint64_t node_key, int node_level, int max_depth)
 {
-    if (node_level < 0 || node_level > MAX_DEPTH)
+    if (max_depth < 1 || max_depth > MORTON_MAX_DEPTH || node_level < 0 || node_level > max_depth)
         return {};
 
     const int marker_shift = 3 * node_level;
@@ -223,14 +224,14 @@ MortonRange node_morton_range(std::uint64_t node_key, int node_level)
     if (node_key < marker || node_key >= 2 * marker)
         return {};
 
-    const int suffix_shift = 3 * (MAX_DEPTH - node_level);
+    const int suffix_shift = 3 * (max_depth - node_level);
     const std::uint64_t prefix = node_key - marker;
     return {prefix << suffix_shift, (prefix + 1) << suffix_shift};
 }
 
 std::vector<int> find_local_branch_nodes(
     HashedOctree &tree,
-    const KeyInterval &rank_interval)
+    const KeyInterval &rank_interval, int max_depth)
 {
     std::vector<int> branches;
     if (tree.root < 0 || tree.root >= static_cast<int>(tree.nodes.size()) ||
@@ -240,7 +241,7 @@ std::vector<int> find_local_branch_nodes(
     for (TreeNode &node : tree.nodes)
         node.is_branch = false;
 
-    const std::uint64_t key_space_end = 1ull << (3 * MAX_DEPTH);
+    const std::uint64_t key_space_end = 1ull << (3 * max_depth);
     const bool owns_whole_domain =
         rank_interval.begin == 0 && rank_interval.end == key_space_end;
 
@@ -250,7 +251,7 @@ std::vector<int> find_local_branch_nodes(
         if (index == tree.root || node.particle_count == 0)
             continue;
 
-        const MortonRange node_range = node_morton_range(node.key, node.level);
+        const MortonRange node_range = node_morton_range(node.key, node.level, max_depth);
         if (!range_inside(node_range, rank_interval))
             continue;
 
@@ -259,7 +260,7 @@ std::vector<int> find_local_branch_nodes(
         {
             const TreeNode &parent = tree.nodes[node.parent];
             parent_inside = range_inside(
-                node_morton_range(parent.key, parent.level), rank_interval);
+                node_morton_range(parent.key, parent.level, max_depth), rank_interval);
         }
 
         // With one rank the global root stays a fill node; occupied root children
@@ -319,7 +320,7 @@ std::vector<BranchSummary> pack_local_branches(
 int exchange_branch_summaries(
     const std::vector<BranchSummary> &local_branches,
     std::vector<BranchSummary> &all_branches,
-    MPI_Comm communicator)
+    MPI_Comm communicator, int max_depth)
 {
     if (local_branches.size() > static_cast<std::size_t>(std::numeric_limits<int>::max()))
         return 1;
@@ -388,11 +389,11 @@ int exchange_branch_summaries(
     {
         const BranchSummary &summary = all_branches[index];
         if (summary.owner < 0 || summary.owner >= nprocs ||
-            summary.level < 1 || summary.level > MAX_DEPTH ||
+            summary.level < 1 || summary.level > max_depth ||
             node_level_from_key(summary.key) != summary.level ||
             (index > 0 && all_branches[index - 1].key == summary.key))
             return 3;
-        const MortonRange range = node_morton_range(summary.key, summary.level);
+        const MortonRange range = node_morton_range(summary.key, summary.level, max_depth);
         if (range.begin >= range.end)
             return 3;
         ranges.push_back({range, summary.key});
@@ -724,7 +725,7 @@ int validate_distributed_tree_local(
         {
             if ((node.first_child < 0) != node.is_leaf)
                 return 8;
-            if (node.is_leaf && node.particle_count > 1 && node.level < MAX_DEPTH)
+            if (node.is_leaf && node.particle_count > static_cast<std::uint64_t>(cfg.ncrit) && node.level < cfg.max_depth)
                 return 8;
             if (node.first_child >= 0 && materialized_particles != node.particle_count)
                 return 8;
@@ -814,17 +815,17 @@ int construct_distributed_hashed_octree_cpu(
     if (local_status == 0)
         local_status = boundary_status;
     const KeyInterval rank_interval = get_rank_key_interval(
-        cfg.rank, cfg.nprocs, parameters.splitters);
+        cfg.rank, cfg.nprocs, parameters.splitters, cfg.max_depth);
     if (local_status == 0)
         local_status = build_local_hashed_octree(
             temporary_local_tree, particles, particle_count,
-            cfg.rank, &rank_interval);
+            cfg.rank, &rank_interval, cfg.ncrit, cfg.max_depth);
     std::vector<int> local_branch_indices;
     std::vector<BranchSummary> local_branches;
     if (local_status == 0)
     {
         local_branch_indices = find_local_branch_nodes(
-            temporary_local_tree, rank_interval);
+            temporary_local_tree, rank_interval, cfg.max_depth);
         if (particle_count > 0 && local_branch_indices.empty())
             local_status = 20;
         else
@@ -840,7 +841,7 @@ int construct_distributed_hashed_octree_cpu(
     std::vector<BranchSummary> all_branches;
     if (global_status == 0)
         local_status = exchange_branch_summaries(
-            local_branches, all_branches, communicator);
+            local_branches, all_branches, communicator, cfg.max_depth);
     else
         local_status = global_status;
     if (local_status == 0)

@@ -134,7 +134,7 @@ __global__ void torus_distribution_kernel(t_particle *particles, int N, double m
 
 /**
  * @brief Calculate Morton keys (Z-order curve) from particle coordinates.
- * @details Each of MAX_DEPTH levels contributes three bits: x, y, then z.
+ * @details Each of max_depth levels contributes three bits: x, y, then z.
  * @pre Coordinates lie inside the specified cubic domain.
  *
  * @param particles Device array; coordinates are read and key fields are written.
@@ -145,8 +145,9 @@ __global__ void torus_distribution_kernel(t_particle *particles, int N, double m
  * @param origin_z Global minimum z coordinate of the domain.
  */
 __global__ void generate_keys_kernel(t_particle *particles, int N, double box_length,
-                                     double origin_x, double origin_y, double origin_z)
+                                     double origin_x, double origin_y, double origin_z, int max_depth)
 {
+    if (max_depth < 1 || max_depth > MORTON_MAX_DEPTH) return;
     for (int i = blockIdx.x * blockDim.x + threadIdx.x; i < N; i += blockDim.x * gridDim.x)
     {
         double x = particles[i].coord[0] - origin_x;
@@ -159,7 +160,7 @@ __global__ void generate_keys_kernel(t_particle *particles, int N, double box_le
         unsigned long long key = 0ull;
 
 #pragma unroll 1
-        for (int d = 0; d < MAX_DEPTH; ++d)
+        for (int d = 0; d < max_depth; ++d)
         {
             len *= 0.5;
             int oct = 0;

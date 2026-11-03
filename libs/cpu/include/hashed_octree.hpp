@@ -74,22 +74,33 @@ struct DistributedTreeBuildParameters
     HashedOctree *temporary_local_tree = nullptr;
 };
 
+/**
+ * @brief Build occupied cells, refining rank boundaries before stopping on occupancy.
+ * @param tree Output local tree, including its explicit root.
+ * @param particles Particles sorted by Morton key at max_depth precision.
+ * @param count Local particle count.
+ * @param owner_rank Owner of the local subtree.
+ * @param rank_interval Optional interval that must contain a leaf's entire cell.
+ * @param ncrit Desired maximum number of particles per leaf.
+ * @param max_depth Morton precision and maximum subdivision depth (1..20).
+ */
 int build_local_hashed_octree(HashedOctree &tree,
                               const t_particle *particles,
                               int count,
                               int owner_rank,
-                              const KeyInterval *rank_interval = nullptr);
+                              const KeyInterval *rank_interval = nullptr,
+                              int ncrit = DEFAULT_NCRIT, int max_depth = DEFAULT_MAX_DEPTH);
 
 KeyInterval get_rank_key_interval(
     int rank,
     int nprocs,
-    const std::vector<unsigned long long> &splitters);
+    const std::vector<unsigned long long> &splitters, int max_depth = DEFAULT_MAX_DEPTH);
 
-MortonRange node_morton_range(std::uint64_t node_key, int node_level);
+MortonRange node_morton_range(std::uint64_t node_key, int node_level, int max_depth = DEFAULT_MAX_DEPTH);
 
 std::vector<int> find_local_branch_nodes(
     HashedOctree &tree,
-    const KeyInterval &rank_interval);
+    const KeyInterval &rank_interval, int max_depth = DEFAULT_MAX_DEPTH);
 
 std::vector<BranchSummary> pack_local_branches(
     const HashedOctree &tree,
@@ -98,7 +109,7 @@ std::vector<BranchSummary> pack_local_branches(
 int exchange_branch_summaries(
     const std::vector<BranchSummary> &local_branches,
     std::vector<BranchSummary> &all_branches,
-    MPI_Comm communicator);
+    MPI_Comm communicator, int max_depth = DEFAULT_MAX_DEPTH);
 
 int copy_local_branch_subtree(
     const HashedOctree &source,

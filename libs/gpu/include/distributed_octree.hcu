@@ -24,7 +24,7 @@ int build_global_distributed_octree_gpu(DistributedGpuOctree &tree,
                                         int local_particle_count,
                                         int ncrit,
                                         cudaStream_t stream,
-                                        MPI_Comm communicator);
+                                        MPI_Comm communicator, int max_depth = DEFAULT_MAX_DEPTH);
 
 int write_global_distributed_octree_gpu(const DistributedGpuOctree &tree,
                                          const t_particle *d_particles,

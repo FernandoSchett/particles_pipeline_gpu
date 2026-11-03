@@ -11,50 +11,6 @@
 #include "utils.hpp"
 #include "logging.hpp"
 
-#define DEFAULT_POWER 3
-
-void parse_args(int argc, char **argv, ExecConfig &cfg)
-{
-    cfg.power = DEFAULT_POWER;
-    cfg.seed = DEFAULT_SEED;
-    cfg.dist_type = DIST_UNKNOWN;
-    cfg.exp_type = STRONG_SCALING;
-    cfg.alg_type = GLOBAL_SORTING;
-    cfg.input_file = argc > 6 ? argv[6] : "results/particles/mpi/particle_000000000001.mpi";
-
-    if (argc > 1)
-    {
-        if (strcmp(argv[1], "box") == 0)
-            cfg.dist_type = DIST_BOX;
-        else if (strcmp(argv[1], "torus") == 0)
-            cfg.dist_type = DIST_TORUS;
-        else if (strcmp(argv[1], "pepc_shape") == 0)
-            cfg.dist_type = DIST_PEPC;
-        else if (strcmp(argv[1], "triangle") == 0)
-            cfg.dist_type = DIST_TRIANGLE;
-    }
-    if (cfg.dist_type == DIST_UNKNOWN)
-        cfg.dist_type = DIST_BOX;
-    if (argc > 2)
-        cfg.power = std::atoi(argv[2]);
-    if (argc > 3)
-        cfg.seed = std::atoi(argv[3]);
-    if (argc > 4)
-    {
-        if (strcmp(argv[4], "weak") == 0)
-            cfg.exp_type = WEAK_SCALING;
-        else if (strcmp(argv[4], "strong") == 0)
-            cfg.exp_type = STRONG_SCALING;
-    }
-
-    if (argc > 5)
-    {
-        if (strcmp(argv[5], "table") == 0)
-            cfg.alg_type = BUILD_TABLE;
-        else if (strcmp(argv[5], "total") == 0)
-            cfg.alg_type = GLOBAL_SORTING;
-    }
-}
 
 namespace
 {
@@ -184,7 +140,7 @@ int main(int argc, char **argv)
     MPI_Comm_rank(MPI_COMM_WORLD, &cfg.rank);
     MPI_Comm_size(MPI_COMM_WORLD, &cfg.nprocs);
     cfg.device = "cpu";
-    parse_args(argc, argv, cfg);
+    parse_execution_args(argc, argv, cfg);
     setup_output_directory(cfg);
 
     register_MPI_Particle(&MPI_particle);
@@ -211,7 +167,7 @@ int main(int argc, char **argv)
     MPI_Barrier(MPI_COMM_WORLD);
     const double generation_start = MPI_Wtime();
     generate_particles_keys(particles, cfg.length_per_rank, cfg.box_length,
-                            cfg.box_origin[0], cfg.box_origin[1], cfg.box_origin[2]);
+                            cfg.box_origin[0], cfg.box_origin[1], cfg.box_origin[2], cfg.max_depth);
 
     MPI_Barrier(MPI_COMM_WORLD);
     const double generation_end = MPI_Wtime();

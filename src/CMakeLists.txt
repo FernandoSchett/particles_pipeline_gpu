@@ -47,4 +47,30 @@ if(BUILD_TESTING)
         PROPERTIES TIMEOUT 240 PROCESSORS ${process_count} LABELS "correctness;gpu;mpi" RUN_SERIAL TRUE)
     endforeach()
   endif()
+  # Exercise occupancy and Morton precision independently, including supported limits.
+  set(correctness_devices cpu)
+  if(P_SFC_TEST_GPU)
+    list(APPEND correctness_devices gpu)
+  endif()
+  foreach(device IN LISTS correctness_devices)
+    if(device STREQUAL "cpu")
+      set(tree_target p_sfc_exe)
+    else()
+      set(tree_target gpu_mpi_p_sfc_exe)
+    endif()
+    foreach(params IN ITEMS "64,3" "1,1" "2,20" "64,15")
+      string(REPLACE "," ";" values "${params}")
+      list(GET values 0 occupancy)
+      list(GET values 1 depth)
+      set(test_name p_sfc_${device}_tree_ncrit${occupancy}_depth${depth})
+      add_test(NAME ${test_name}
+        COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/py_apps/run_tree_correctness.py
+          --device ${device} --executable $<TARGET_FILE:${tree_target}>
+          --ranks 4 --launcher ${MPIEXEC_EXECUTABLE} --rank-flag=${MPIEXEC_NUMPROC_FLAG}
+          --ncrit ${occupancy} --maxdepth ${depth})
+      set_tests_properties(${test_name} PROPERTIES TIMEOUT 240 PROCESSORS 4
+        LABELS "correctness;${device};mpi" RUN_SERIAL TRUE)
+    endforeach()
+  endforeach()
+
 endif()

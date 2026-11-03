@@ -221,6 +221,7 @@ def validate_tree(owner, particle_count, total_particles, nodes, max_depth):
 def main():
     parser = argparse.ArgumentParser(description="Validate distributed hashed oct-trees stored in a .tree file")
     parser.add_argument("treefile", type=Path)
+    parser.add_argument("--ncrit", type=int, default=1)
     parser.add_argument("--max-depth", type=int, default=15)
     parser.add_argument("--particles", type=Path, help="matching .par file for independent tree/particle checks")
     source = parser.add_mutually_exclusive_group()
@@ -232,6 +233,8 @@ def main():
     if not 1 <= args.max_depth <= 20:
         parser.error("--max-depth must be between 1 and 20")
 
+    if args.ncrit < 1:
+        parser.error("--ncrit must be positive")
     try:
         total_particles, trees = read_tree_file(args.treefile)
         owners = [owner for owner, _, _ in trees]
@@ -260,7 +263,7 @@ def main():
         if args.particles:
             particles = read_particles(args.particles)
             check_conservation(particles, args.before_par, args.input_pepc, args.max_depth)
-            check_cpu_particles(total_particles, trees, particles, args.max_depth)
+            check_cpu_particles(total_particles, trees, particles, args.max_depth, args.ncrit)
             print("CPU particle intervals, ownership, remote branches and recursive reference: OK")
     except (OSError, ValueError, struct.error) as error:
         print(f"FAIL: {error}", file=sys.stderr)

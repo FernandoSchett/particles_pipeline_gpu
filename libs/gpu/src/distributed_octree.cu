@@ -192,13 +192,14 @@ __global__ void rebalance_cornerstone_kernel(const unsigned long long *old_corne
  *
  * @param cornerstone Device array of leaf_count + 1 boundaries.
  * @param leaf_count Number of leaves.
- * @param candidates Output device array of leaf_count * (MAX_DEPTH + 1) entries.
+ * @param candidates Output device array of leaf_count * (max_depth + 1) entries.
+ * @param max_depth Morton precision used by the cornerstone intervals.
  */
 __global__ void generate_node_candidates_kernel(const unsigned long long *cornerstone,
                                                 int leaf_count,
-                                                unsigned long long *candidates)
+                                                unsigned long long *candidates, int max_depth)
 {
-    const int levels_per_leaf = MAX_DEPTH + 1;
+    const int levels_per_leaf = max_depth + 1;
     const int candidate_count = leaf_count * levels_per_leaf;
     for (int candidate = blockIdx.x * blockDim.x + threadIdx.x;
          candidate < candidate_count;
@@ -208,7 +209,7 @@ __global__ void generate_node_candidates_kernel(const unsigned long long *corner
         const int level = candidate % levels_per_leaf;
         const unsigned long long range = cornerstone[leaf + 1] - cornerstone[leaf];
         const int range_log2 = __ffsll(static_cast<long long>(range)) - 1;
-        const int leaf_level = MAX_DEPTH - range_log2 / 3;
+        const int leaf_level = max_depth - range_log2 / 3;
 
         if (level > leaf_level)
         {
@@ -216,7 +217,7 @@ __global__ void generate_node_candidates_kernel(const unsigned long long *corner
             continue;
         }
 
-        const int shift = 3 * (MAX_DEPTH - level);
+        const int shift = 3 * (max_depth - level);
         const unsigned long long prefix = cornerstone[leaf] >> shift;
         candidates[candidate] = (1ull << (3 * level)) | prefix;
     }
@@ -259,13 +260,13 @@ __device__ int lower_bound_node_key(const unsigned long long *keys,
  *
  * @param node_keys Sorted device node keys with leading level markers.
  * @param node_count Number of nodes.
- * @param level_offsets Device array of MAX_DEPTH + 2 level boundaries.
+ * @param level_offsets Device array of max_depth + 2 level boundaries.
  * @param child_offsets Output device array of absolute first-child indices; zero denotes a leaf.
  */
 __global__ void connectivity_kernel(const unsigned long long *node_keys,
                                     int node_count,
                                     const int *level_offsets,
-                                    int *child_offsets)
+                                    int *child_offsets, int max_depth)
 {
     for (int node = blockIdx.x * blockDim.x + threadIdx.x;
          node < node_count;
@@ -273,7 +274,7 @@ __global__ void connectivity_kernel(const unsigned long long *node_keys,
     {
         const unsigned long long key = node_keys[node];
         const int level = (63 - __clzll(key)) / 3;
-        if (level >= MAX_DEPTH)
+        if (level >= max_depth)
         {
             child_offsets[node] = 0;
             continue;
@@ -378,13 +379,14 @@ void free_distributed_octree_gpu(DistributedGpuOctree &tree,
  * @details Particle ownership remains distributed, while the full topology is replicated.
  * Leaf histograms pass through host memory for MPI_Allreduce. Refinement only splits leaves.
  * @return Zero on success; nonzero for invalid input, MPI failure, size overflow, or a CUDA error.
- * @pre All ranks participate with the same ncrit and MAX_DEPTH.
+ * @pre All ranks participate with the same ncrit and max_depth.
  * @note Thrust operations may also throw exceptions.
  *
  * @param tree Output tree; previous device arrays are released when replaced.
  * @param d_particles Local device particles, sorted in place.
  * @param local_particle_count Number of local particles.
- * @param ncrit Maximum desired global leaf occupancy, except at MAX_DEPTH.
+ * @param ncrit Maximum desired global leaf occupancy, except at max_depth.
+ * @param max_depth Morton precision and maximum subdivision depth (1..20).
  * @param stream CUDA stream for tree operations.
  * @param communicator MPI communicator whose ranks collectively build the tree.
  */
@@ -393,10 +395,10 @@ int build_global_distributed_octree_gpu(DistributedGpuOctree &tree,
                                         int local_particle_count,
                                         int ncrit,
                                         cudaStream_t stream,
-                                        MPI_Comm communicator)
+                                        MPI_Comm communicator, int max_depth)
 {
-    static_assert(3 * MAX_DEPTH < 63, "MAX_DEPTH does not fit in a 64-bit Morton key");
-    if (local_particle_count < 0 || (local_particle_count > 0 && d_particles == nullptr) || ncrit < 1)
+    static_assert(3 * MORTON_MAX_DEPTH < 63, "Morton key depth exceeds 64 bits");
+    if (local_particle_count < 0 || (local_particle_count > 0 && d_particles == nullptr) || ncrit < 1 || max_depth < 1 || max_depth > MORTON_MAX_DEPTH)
         return 1;
 
     int rank = 0;
@@ -411,12 +413,12 @@ int build_global_distributed_octree_gpu(DistributedGpuOctree &tree,
             return status;
     }
 
-    const unsigned long long key_space_end = 1ull << (3 * MAX_DEPTH);
+    const unsigned long long key_space_end = 1ull << (3 * max_depth);
     thrust::device_vector<unsigned long long> cornerstone(2);
     cornerstone[0] = 0;
     cornerstone[1] = key_space_end;
 
-    for (int iteration = 0; iteration <= MAX_DEPTH; ++iteration)
+    for (int iteration = 0; iteration <= max_depth; ++iteration)
     {
         const int leaf_count = static_cast<int>(cornerstone.size()) - 1;
         thrust::device_vector<unsigned long long> local_counts(leaf_count);
@@ -489,13 +491,13 @@ int build_global_distributed_octree_gpu(DistributedGpuOctree &tree,
     }
 
     const int leaf_count = static_cast<int>(cornerstone.size()) - 1;
-    if (leaf_count > INT_MAX / (MAX_DEPTH + 1))
+    if (leaf_count > INT_MAX / (max_depth + 1))
         return 3;
-    const int candidate_count = leaf_count * (MAX_DEPTH + 1);
+    const int candidate_count = leaf_count * (max_depth + 1);
     thrust::device_vector<unsigned long long> node_keys(candidate_count);
     generate_node_candidates_kernel<<<grid_size(candidate_count), block_size, 0, stream>>>(
         thrust::raw_pointer_cast(cornerstone.data()), leaf_count,
-        thrust::raw_pointer_cast(node_keys.data()));
+        thrust::raw_pointer_cast(node_keys.data()), max_depth);
     int status = check_cuda(cudaGetLastError(), "node key generation launch");
     if (status != 0)
         return status;
@@ -506,22 +508,22 @@ int build_global_distributed_octree_gpu(DistributedGpuOctree &tree,
     node_keys.resize(static_cast<std::size_t>(valid_end - node_keys.begin()));
     const int node_count = static_cast<int>(node_keys.size());
 
-    std::vector<unsigned long long> level_markers(MAX_DEPTH + 1);
-    for (int level = 0; level <= MAX_DEPTH; ++level)
+    std::vector<unsigned long long> level_markers(max_depth + 1);
+    for (int level = 0; level <= max_depth; ++level)
         level_markers[level] = 1ull << (3 * level);
     thrust::device_vector<unsigned long long> device_level_markers(level_markers);
-    thrust::device_vector<int> level_offsets(MAX_DEPTH + 2);
+    thrust::device_vector<int> level_offsets(max_depth + 2);
     thrust::lower_bound(policy,
                         node_keys.begin(), node_keys.end(),
                         device_level_markers.begin(), device_level_markers.end(),
                         level_offsets.begin());
-    level_offsets[MAX_DEPTH + 1] = node_count;
+    level_offsets[max_depth + 1] = node_count;
 
     thrust::device_vector<int> child_offsets(node_count, 0);
     connectivity_kernel<<<grid_size(node_count), block_size, 0, stream>>>(
         thrust::raw_pointer_cast(node_keys.data()), node_count,
         thrust::raw_pointer_cast(level_offsets.data()),
-        thrust::raw_pointer_cast(child_offsets.data()));
+        thrust::raw_pointer_cast(child_offsets.data()), max_depth);
     status = check_cuda(cudaGetLastError(), "octree connectivity launch");
     if (status != 0)
         return status;
@@ -545,7 +547,7 @@ int build_global_distributed_octree_gpu(DistributedGpuOctree &tree,
 
     tree.leaf_count = leaf_count;
     tree.node_count = node_count;
-    tree.max_depth = MAX_DEPTH;
+    tree.max_depth = max_depth;
     tree.ncrit = ncrit;
     status = check_cuda(cudaStreamSynchronize(stream), "global octree final copy");
     if (status != 0)
@@ -553,7 +555,7 @@ int build_global_distributed_octree_gpu(DistributedGpuOctree &tree,
 
     if (rank == 0)
         std::printf("[GLOBAL GPU TREE] leaves=%d nodes=%d ncrit=%d depth=%d\n",
-                    leaf_count, node_count, ncrit, MAX_DEPTH);
+                    leaf_count, node_count, ncrit, max_depth);
     return 0;
 }
 

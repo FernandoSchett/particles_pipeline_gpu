@@ -55,15 +55,18 @@ def run_cases(args, output):
         env = dict(os.environ, P_SFC_OUTPUT_DIR=str(directory), OMP_NUM_THREADS='1', P_SFC_VERIFY_REPLICAS='1')
         launcher = [args.launcher, *args.launcher_arg, args.rank_flag, str(args.ranks)]
         checked(launcher + [str(args.executable.resolve()), 'pepc_shape', '3', '67',
-                            'strong', 'table', str(source)], cwd=directory, env=env)
+                            'strong', 'table', str(source), '--ncrit', str(args.ncrit),
+                            '--maxdepth', str(args.maxdepth)], cwd=directory, env=env)
         pars = list(directory.glob('*.par'))
         suffix = '.tree' if args.device == 'cpu' else '.gtree'
         trees = list(directory.glob('*' + suffix))
         if len(pars) != 1 or len(trees) != 1:
             raise ValueError(f'{name}: expected one particle file and one tree')
         validator = 'verify_tree_file.py' if args.device == 'cpu' else 'verify_global_tree_file.py'
+        options = (["--ncrit", str(args.ncrit), "--max-depth", str(args.maxdepth)]
+                   if args.device == "cpu" else [])
         checked([sys.executable, str(scripts / validator), str(trees[0]),
-                 '--particles', str(pars[0]), '--input-pepc', str(source)])
+                 '--particles', str(pars[0]), '--input-pepc', str(source), *options])
         print(f'{args.device} ranks={args.ranks} {name}: PASS', flush=True)
 
 
@@ -71,6 +74,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--device', choices=('cpu', 'gpu'), required=True)
     parser.add_argument('--executable', type=Path, required=True)
+    parser.add_argument('--ncrit', type=int, default=1)
+    parser.add_argument('--maxdepth', type=int, default=15)
     parser.add_argument('--ranks', type=int, default=1)
     parser.add_argument('--launcher', default='mpirun')
     parser.add_argument('--launcher-arg', action='append', default=[])
@@ -79,6 +84,8 @@ def main():
     parser.add_argument('--output-dir', type=Path,
                         help='parent directory for a unique persistent test run; otherwise use temporary files')
     args = parser.parse_args()
+    if not 1 <= args.ncrit <= 2147483647 or not 1 <= args.maxdepth <= 20:
+        parser.error("ncrit must be 1..INT_MAX and maxdepth 1..20")
     if args.ranks < 1:
         parser.error('--ranks must be positive')
     try:

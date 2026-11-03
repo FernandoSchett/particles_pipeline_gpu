@@ -119,8 +119,9 @@ int pepc_distribution_cpu(t_particle **particles, ExecConfig &cfg, MPI_Comm comm
 }
 
 int generate_particles_keys(t_particle *particle_array, int count, double box_length,
-                            double domain_x, double domain_y, double domain_z)
+                            double domain_x, double domain_y, double domain_z, int max_depth)
 {
+    if (max_depth < 1 || max_depth > MORTON_MAX_DEPTH) return 1;
 #pragma omp parallel for schedule(static)
     for (int i = 0; i < count; ++i)
     {
@@ -134,7 +135,7 @@ int generate_particles_keys(t_particle *particle_array, int count, double box_le
         double cell_size = box_length;
         unsigned long long key = 0;
 
-        for (int depth = 0; depth < MAX_DEPTH; ++depth)
+        for (int depth = 0; depth < max_depth; ++depth)
         {
             const double half = cell_size * 0.5;
             int octant = 0;

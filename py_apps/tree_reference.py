@@ -142,7 +142,7 @@ def cornerstone_reference(keys, depth, ncrit):
     return leaves, nodes
 
 
-def hashed_reference(local, boundaries, depth):
+def hashed_reference(local, boundaries, depth, ncrit=1):
     """Build occupied cells per rank, then assemble local details and remote stubs."""
     details, branches = [], {}
     for owner, keys in enumerate(local):
@@ -155,7 +155,7 @@ def hashed_reference(local, boundaries, depth):
                 return
             inside = low <= begin and end <= high
             branch = level > 0 and inside and not in_branch
-            leaf = level == depth or (level > 0 and last - first == 1 and inside)
+            leaf = level == depth or (level > 0 and last - first <= ncrit and inside)
             if in_branch or branch:
                 nodes[key] = dict(owner=owner, level=level, count=last-first,
                                   begin=first, leaf=leaf, branch=branch,
@@ -198,10 +198,10 @@ def hashed_reference(local, boundaries, depth):
     return result
 
 
-def check_cpu_particles(total, trees, particles, depth):
+def check_cpu_particles(total, trees, particles, depth, ncrit=1):
     require(total == len(particles), 'CPU tree total differs from particle file')
     keys, local, boundaries = partition(particles, len(trees), depth)
-    expected = hashed_reference(local, boundaries, depth)
+    expected = hashed_reference(local, boundaries, depth, ncrit)
     for owner, count, nodes in trees:
         require(count == len(local[owner]), f'rank {owner}: section particle count mismatch')
         require({n.key for n in nodes} == set(expected[owner]),

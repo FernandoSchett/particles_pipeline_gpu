@@ -1,10 +1,15 @@
 #include "utils.hpp"
+#include <cerrno>
+#include <climits>
+#include <cstdlib>
+#include <cstring>
+#include <string>
+#include <mpi.h>
 #include "particle_domain.hpp"
 #include <cstdio>
 #include <ctime>
 #include <sys/stat.h>
 #include <cmath>
-#include <cstdlib>
 #include <filesystem>
 #include <sys/file.h>
 #include <unistd.h>
@@ -183,4 +188,77 @@ void log_results(const ExecConfig &cfg, const exec_times &times, const char *res
         failed = true;
     if (failed)
         std::fprintf(stderr, "Failed to write results CSV: %s\n", results_path);
+}
+
+void parse_execution_args(int argc, char **argv, ExecConfig &cfg)
+{
+    std::vector<char *> positional{argv[0]};
+    auto fail = [&](const char *message) {
+        if (cfg.rank == 0) std::fprintf(stderr, "%s\n", message);
+        MPI_Abort(MPI_COMM_WORLD, 1);
+        std::exit(1);
+    };
+    for (int i = 1; i < argc; ++i)
+    {
+        const std::string option = argv[i];
+        if (option == "--ncrit" || option == "--maxdepth")
+        {
+            if (++i == argc) fail("Missing value for --ncrit/--maxdepth.");
+            char *end = nullptr;
+            errno = 0;
+            const long value = std::strtol(argv[i], &end, 10);
+            const long limit = option == "--ncrit" ? INT_MAX : MORTON_MAX_DEPTH;
+            if (errno || end == argv[i] || *end || value < 1 || value > limit)
+                fail("Invalid tree parameter: ncrit must be 1..INT_MAX; maxdepth must be 1..20.");
+            if (option == "--ncrit") cfg.ncrit = static_cast<int>(value);
+            else cfg.max_depth = static_cast<int>(value);
+        }
+        else if (option.compare(0, 2, "--") == 0)
+            fail("Unknown command-line option.");
+        else positional.push_back(argv[i]);
+    }
+    argc = static_cast<int>(positional.size());
+    argv = positional.data();
+    if (argc > 7) fail("Too many positional arguments.");
+    if (cfg.rank == 0)
+        std::printf("[TREE CONFIG] ncrit=%d maxdepth=%d\n", cfg.ncrit, cfg.max_depth);
+    cfg.power = 3;
+    cfg.seed = DEFAULT_SEED;
+    cfg.dist_type = DIST_UNKNOWN;
+    cfg.exp_type = STRONG_SCALING;
+    cfg.alg_type = GLOBAL_SORTING;
+    cfg.input_file = argc > 6 ? argv[6] : "results/particles/mpi/particle_000000000001.mpi";
+
+    if (argc > 1)
+    {
+        if (strcmp(argv[1], "box") == 0)
+            cfg.dist_type = DIST_BOX;
+        else if (strcmp(argv[1], "torus") == 0)
+            cfg.dist_type = DIST_TORUS;
+        else if (strcmp(argv[1], "pepc_shape") == 0)
+            cfg.dist_type = DIST_PEPC;
+        else if (strcmp(argv[1], "triangle") == 0)
+            cfg.dist_type = DIST_TRIANGLE;
+    }
+    if (cfg.dist_type == DIST_UNKNOWN)
+        cfg.dist_type = DIST_BOX;
+    if (argc > 2)
+        cfg.power = std::atoi(argv[2]);
+    if (argc > 3)
+        cfg.seed = std::atoi(argv[3]);
+    if (argc > 4)
+    {
+        if (strcmp(argv[4], "weak") == 0)
+            cfg.exp_type = WEAK_SCALING;
+        else if (strcmp(argv[4], "strong") == 0)
+            cfg.exp_type = STRONG_SCALING;
+    }
+
+    if (argc > 5)
+    {
+        if (strcmp(argv[5], "table") == 0)
+            cfg.alg_type = BUILD_TABLE;
+        else if (strcmp(argv[5], "total") == 0)
+            cfg.alg_type = GLOBAL_SORTING;
+    }
 }

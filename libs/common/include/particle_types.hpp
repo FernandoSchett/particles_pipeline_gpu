@@ -13,6 +13,10 @@
 #endif
 #endif
 
+constexpr int DEFAULT_MAX_DEPTH = 15;
+constexpr int MORTON_MAX_DEPTH = 20;
+constexpr int DEFAULT_NCRIT = 1;
+
 typedef struct particle
 {
   int mpi_rank;
@@ -76,6 +80,8 @@ typedef struct
   int rank;
   int nprocs;
   int power;
+  int ncrit = DEFAULT_NCRIT;
+  int max_depth = DEFAULT_MAX_DEPTH;
   int seed;
   dist_type_t dist_type;
   exp_type_t exp_type;
@@ -106,7 +112,7 @@ typedef struct
 #define NPROPS_PEPC_PARTICLE_DATA 9
 #define NPROPS_PEPC_PARTICLE_RESULTS 2
 #define NPROPS_PEPC_PARTICLE 7
-#define MAX_DEPTH 15
+#define MAX_DEPTH DEFAULT_MAX_DEPTH
 #define DEFAULT_SEED 24
 
 struct key_less

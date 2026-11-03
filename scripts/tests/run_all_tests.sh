@@ -52,7 +52,7 @@ else
     echo "[INFO] Verifying ${#tree_files[@]} CPU tree files"
     for tree_file in "${tree_files[@]}"; do
         name="${tree_file##*/tree_file_cpu_}"
-        if ! "$PYTHON" "$PROJECT_ROOT/py_apps/verify_tree_file.py" "$tree_file" --particles "$P_SFC_OUTPUT_DIR/particle_file_cpu_${name%.tree}.par" --input-pepc "$INPUT_FILE"; then
+        if ! "$PYTHON" "$PROJECT_ROOT/py_apps/verify_tree_file.py" "$tree_file" --particles "$P_SFC_OUTPUT_DIR/particle_file_cpu_${name%.tree}.par" --input-pepc "$INPUT_FILE" --ncrit "${NCRIT:-1}" --max-depth "${MAXDEPTH:-15}"; then
             verification_failed=1
         fi
     done

@@ -81,6 +81,37 @@ ctest --test-dir build -R p_sfc_particle_domain --output-on-failure
 
 ## Test inputs and generated outputs
 
+### Shared tree parameters
+
+Both binaries accept `--ncrit N` (default **1**) and `--maxdepth D` (default
+**15**, allowed **1..20**). Options may appear before or after the positional
+arguments; the optional PEPC input filename keeps its existing position.
+
+```bash
+mpirun -np 4 ./build/src/p_sfc_exe pepc_shape 3 67 strong table --ncrit 64 --maxdepth 15
+mpirun -np 4 ./build/src/gpu_mpi_p_sfc_exe pepc_shape 3 67 strong table --ncrit 64 --maxdepth 15
+```
+
+`ncrit` is the desired maximum number of **particles per leaf**. Leaves stop
+splitting at `maxdepth` even if they contain more particles (for example,
+coincident particles). `maxdepth` also sets Morton precision: three bits per
+level. Changing `ncrit` alone does not change particle keys or MPI partitions.
+
+CPU retains its global fill root and refines cells crossing rank boundaries
+until branch ownership is unambiguous. GPU retains empty children in its full
+octree. Equal parameters therefore do not imply identical topology/node counts.
+The previous GPU default was 64; use `--ncrit 64` to reproduce that setting.
+
+On the cluster, after rebuilding:
+
+```bash
+NCRIT=64 MAXDEPTH=15 GPU_MAX_NP=4 CPU_MAX_NP=4 bash scripts/tests/run_all_tests.sh
+```
+
+Use a separate `P_SFC_OUTPUT_DIR` for each parameter combination when collecting
+timings: CSV columns remain unchanged, and the chosen parameters are printed
+as `[TREE CONFIG]` in the execution log.
+
 See [tree correctness tests](docs/tree_correctness.md) for local CPU/GPU tests,
 independent Python references, conservation checks, and edge cases.
 

@@ -11,6 +11,16 @@
 
 #include "particle_types.hpp"
 
+/**
+ * @brief Parse shared positional arguments and --ncrit / --maxdepth options.
+ * @param argc Number of command-line arguments.
+ * @param argv Arguments, with optional tree flags anywhere after the executable.
+ * @param cfg Execution configuration; rank must be initialized before parsing.
+ * @details ncrit defaults to 1; maxdepth defaults to 15 and accepts 1..20.
+ * Invalid options abort MPI before particle allocation or CUDA initialization.
+ */
+void parse_execution_args(int argc, char **argv, ExecConfig &cfg);
+
 void print_particles(t_particle *particle_array, int size, int rank);
 
 void print_pepc_particles(t_pepc_particle *particle_array, int size, int rank);
