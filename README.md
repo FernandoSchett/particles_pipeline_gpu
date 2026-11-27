@@ -160,3 +160,12 @@ The PEPC snapshot contains repeated Morton keys. The test suite uses
 `verify_par_file.py --key-partitions RANKS` to validate the exact quantile
 partition and current owner of every particle, keeping equal keys together.
 It does not require an unrealistically uniform particle count across ranks.
+
+### Joint CPU/GPU validation
+
+The GPU test runner also runs both pipelines in a single MPI job on copies of
+one host input, compares particle ownership and sorting, then compares host
+Morton-prefix histograms against histograms obtained by traversing GPU tree
+arrays copied to the host. CSVs and PNGs are saved in
+`results/tests/prefix_validation/`. Set `VALIDATION_DEPTH=1` (default) to choose
+the histogram level. See [details and cluster commands](docs/tree_correctness.md#joint-cpugpu-prefix-histogram-validation).

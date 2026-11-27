@@ -80,10 +80,78 @@ end to end; a globally empty input is covered only by the Python reference tests
 
 ## Slurm
 
-`bash scripts/tests/run_all_tests.sh` checks the normal snapshot runs against
+`bash scripts/run_tests/run_all_tests.sh` checks the normal snapshot runs against
 their particle files and PEPC input, and runs the edge cases with up to four
 ranks per device. Set `RUN_EDGE_CASES=0` to skip that additional fixture suite.
 GPU runs enable the replica check. Artifacts stay under `results/tests/` or
 `P_SFC_OUTPUT_DIR`.
 Set `NCRIT` and `MAXDEPTH` to apply the same settings to the cluster binaries,
 edge-case runner, and CPU reference validator.
+
+## Joint CPU/GPU prefix-histogram validation
+
+`p_sfc_cpu_gpu_validation` implements the host/device comparison in **one MPI
+execution**. It is a separate test executable (requires `BUILD_TESTING=ON` and
+`P_SFC_BUILD_GPU=ON`); benchmark algorithms and their timings are unchanged.
+
+Each rank:
+
+1. Reads/generates particles on the host once and copies that array to its GPU.
+2. Generates keys, discovers splitters, redistributes and sorts on CPU and GPU
+   using the existing production functions. Checks initial keys, splitters,
+   sorted order, and the complete local particle multisets (keys + coordinates).
+   Equal-key tie ordering is ignored. Comparing each rank checks ownership too.
+3. Counts host keys by prefix of length `3 * VALIDATION_DEPTH` bits.
+4. Builds the GPU cornerstone/tree with the selected `ncrit` and `maxdepth`.
+5. Copies cornerstone, node keys, child offsets and level offsets to the host.
+   Leaf occupancies are calculated on the GPU from its local sorted particles
+   and actual cornerstone boundaries, then copied too. The production topology
+   does not store particle counts, so these counts accompany its arrays.
+6. Traverses actual child links from the root, sums descendant leaf occupancies
+   into bins at the selected level, and compares them exactly with the host-key
+   histogram. This path does not use host particle keys to construct its bins.
+7. Writes per-rank CSVs and reduces both histograms to rank zero for a global
+   comparison/CSV. The Slurm runner plots both curves and their difference.
+
+`VALIDATION_DEPTH` defaults to **1**, accepts **0..6**, and must not exceed
+`maxdepth`. Its limit bounds the dense histogram to at most 262,144 bins.
+An occupied adaptive leaf above the chosen validation level causes **FAIL**:
+its finer distribution cannot be recovered from the tree alone. Choose a
+shallower validation level or a smaller `ncrit`. Empty coarse leaves contribute
+zero. The validator never silently fills missing bins from host particles or
+changes the tree refinement rule. For a single-particle root leaf, use level 0.
+
+### Cluster
+
+From the project root, run the full suite (including rebuild):
+
+```bash
+VALIDATION_DEPTH=1 NCRIT=1 MAXDEPTH=15 GPU_MAX_NP=4 CPU_MAX_NP=4 \
+  bash scripts/run_tests/run_all_tests.sh
+```
+
+With binaries already rebuilt, run only the GPU allocation/tests, which now
+also execute the joint test for each selected MPI size:
+
+```bash
+VALIDATION_DEPTH=1 GPU_MAX_NP=4 bash scripts/run_tests/call_tests_gpu.sh
+```
+
+CSVs and PNGs are saved under `results/tests/prefix_validation/n<RANKS>/`
+(or the corresponding `P_SFC_OUTPUT_DIR`). Filenames record the rank count,
+`ncrit`, `maxdepth`, validation level, and local rank/global scope. Repeated
+runs of the same configuration overwrite those files.
+
+The test can also run directly inside an active GPU allocation:
+
+```bash
+VALIDATION_DEPTH=1 P_SFC_OUTPUT_DIR=results/tests/prefix_validation \
+  srun -n 4 --gpus-per-task=1 ./build/src/p_sfc_cpu_gpu_validation \
+  pepc_shape 3 67 strong table - 1 15
+python3 py_apps/plot_prefix_histograms.py results/tests/prefix_validation/prefix_*.csv
+```
+
+CTest registers `p_sfc_cpu_gpu_prefix_mpi_1`, `_2`, `_4` when
+`P_SFC_TEST_GPU=ON`. `p_sfc_prefix_histogram` tests host traversal without CUDA:
+known counts, adaptive depths, empty ranks, shallow occupied leaves, corrupted
+links/keys/intervals, and a count mismatch that preserves the total.

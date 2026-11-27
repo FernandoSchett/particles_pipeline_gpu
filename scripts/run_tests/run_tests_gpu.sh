@@ -57,6 +57,16 @@ for dist in "${DISTS[@]}"; do
       fi
       mv "${generated_trees[0]}" \
         "$P_SFC_OUTPUT_DIR/tree_file_gpu_${dist}_seed${seed}_${MODE}_n${np}_pp${PP}.gtree"
+
+      # One MPI job, with host/device copies of the SAME input on every rank.
+      prefix_dir="$P_SFC_OUTPUT_DIR/prefix_validation/n${np}"
+      mkdir -p "$prefix_dir"
+      P_SFC_OUTPUT_DIR="$prefix_dir" srun \
+        --nodes="$nodes" --ntasks="$np" --ntasks-per-node="$tasks_per_node" \
+        --gpus-per-task=1 \
+        "$PROJECT_ROOT/build/src/p_sfc_cpu_gpu_validation" \
+        "$dist" "$PP" "$seed" "$MODE" table "$INPUT_FILE" "${NCRIT:-1}" "${MAXDEPTH:-15}"
+      "${PYTHON:-python3}" "$PROJECT_ROOT/py_apps/plot_prefix_histograms.py" "$prefix_dir"/prefix_*.csv
     done
   done
 done
