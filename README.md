@@ -115,7 +115,7 @@ The previous GPU default was 64; pass `64` in the `ncrit` position to reproduce 
 On the cluster, after rebuilding:
 
 ```bash
-NCRIT=64 MAXDEPTH=15 GPU_MAX_NP=4 CPU_MAX_NP=4 bash scripts/tests/run_all_tests.sh
+NCRIT=64 MAXDEPTH=15 GPU_MAX_NP=4 CPU_MAX_NP=4 bash scripts/run_all_tests.sh
 ```
 
 Use a separate `P_SFC_OUTPUT_DIR` for each parameter combination when collecting
@@ -131,13 +131,13 @@ Run from the project root with the cluster modules, Python dependencies, account
 and CUDA compiler path in `.env` configured:
 
 ```bash
-bash scripts/tests/run_all_tests.sh
+bash scripts/run_all_tests.sh
 ```
 
 Set `INPUT_FILE` to an absolute path to test another PEPC snapshot:
 
 ```bash
-INPUT_FILE=/path/to/particles.mpi bash scripts/tests/run_all_tests.sh
+INPUT_FILE=/path/to/particles.mpi bash scripts/run_all_tests.sh
 ```
 
 Particle and tree files (`.par`, `.tree`, `.gtree`) and timing CSVs are written to:
@@ -173,7 +173,7 @@ the histogram level. See [details and cluster commands](docs/tree_correctness.md
 ## Scaling benchmarks (10^8 particles)
 
 ```bash
-bash scripts/run_scale/run_all_scale.sh
+bash scripts/run_all_scale.sh
 ```
 
 Runs CPU and GPU strong/weak scaling with `ncrit=1,2,4,8,16,32,64,128,256`,
@@ -190,9 +190,22 @@ MPI communication time, final nodes/leaves, refinement depth/rounds and final
 storage estimates. Default is OFF, using `#ifdef` to exclude instrumentation.
 
 ```bash
-bash scripts/run_scale/run_all_scale.sh -DP_SFC_COLLECT_METRICS=ON
+bash scripts/run_collect_metricus.sh
 ```
 
 Extra files: `tree_metrics_cpu_rank<R>.csv` / `tree_metrics_gpu_rank<R>.csv` in
 each result directory. See [metric definitions](scripts/run_scale/README.md#optional-tree-metrics)
 for the CPU/GPU iteration distinction and memory-estimate limits.
+
+### Experiment launchers
+
+```bash
+bash scripts/run_all_tests.sh          # Correctness tests
+bash scripts/run_all_scale.sh          # Scaling, metrics OFF by default
+bash scripts/run_collect_metricus.sh   # Same experiment matrix, metrics ON
+```
+
+Auxiliary scripts live in `scripts/run_tests/`, `scripts/run_scale/` and
+`scripts/run_collect_metrics/`. Collection results go to `results/metrics/`;
+set `METRICS_OUTPUT_DIR` to override. See the
+[collection instructions](scripts/run_collect_metrics/README.md).

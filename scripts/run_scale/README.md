@@ -3,13 +3,13 @@
 Run from the project root on the cluster:
 
 ```bash
-bash scripts/run_scale/run_all_scale.sh
+bash scripts/run_all_scale.sh
 ```
 
 This loads the GPU build modules, rebuilds, then reserves CPU and GPU resources
 with `salloc`, sequentially. The structure follows `scripts/run_tests/`:
 
-- `run_all_scale.sh`: build and call both allocations.
+- `../run_all_scale.sh`: build and call both allocations.
 - `call_scale_cpu.sh`, `call_scale_gpu.sh`: reserve resources.
 - `run_scale_cpu.sh`, `run_scale_gpu.sh`: run the benchmark matrix with `srun`.
 
@@ -65,7 +65,7 @@ the scripts stop on the first failed execution instead of hiding failed samples.
 
 ```bash
 CPU_MAX_NP=128 GPU_MAX_NP=4 REPEATS=3 SEED=69 MAXDEPTH=15 \
-  bash scripts/run_scale/run_all_scale.sh
+  bash scripts/run_all_scale.sh
 ```
 
 Other environment variables:
@@ -126,10 +126,12 @@ checks should not be mixed with the new benchmark results.
 
 ## Optional tree metrics
 
-Enable instrumentation at compile time:
+The dedicated collection pipeline reuses this experiment matrix and writes to
+`results/metrics/` (override with `METRICS_OUTPUT_DIR`). Enable instrumentation
+and run with:
 
 ```bash
-bash scripts/run_scale/run_all_scale.sh -DP_SFC_COLLECT_METRICS=ON
+bash scripts/run_collect_metricus.sh
 ```
 
 Or build without running jobs:

@@ -80,7 +80,7 @@ end to end; a globally empty input is covered only by the Python reference tests
 
 ## Slurm
 
-`bash scripts/run_tests/run_all_tests.sh` checks the normal snapshot runs against
+`bash scripts/run_all_tests.sh` checks the normal snapshot runs against
 their particle files and PEPC input, and runs the edge cases with up to four
 ranks per device. Set `RUN_EDGE_CASES=0` to skip that additional fixture suite.
 GPU runs enable the replica check. Artifacts stay under `results/tests/` or
@@ -127,7 +127,7 @@ From the project root, run the full suite (including rebuild):
 
 ```bash
 VALIDATION_DEPTH=1 NCRIT=1 MAXDEPTH=15 GPU_MAX_NP=4 CPU_MAX_NP=4 \
-  bash scripts/run_tests/run_all_tests.sh
+  bash scripts/run_all_tests.sh
 ```
 
 With binaries already rebuilt, run only the GPU allocation/tests, which now

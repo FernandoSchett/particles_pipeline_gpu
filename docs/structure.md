@@ -34,11 +34,10 @@ particles_pipeline_gpu/
 │   ├── setup_py_env.sh         # Create Python environment and install dependencies
 │   ├── load_modules_cpu.sh     # Cluster modules for CPU execution
 │   ├── load_modules_gpu.sh     # Cluster modules for GPU execution
-│   ├── run_all_jobs.sh         # Build and submit CPU/GPU experiments
-│   ├── run_cpu_jobs.sh         # Submit CPU scaling jobs through Slurm
-│   ├── run_gpu_jobs.sh         # Submit GPU scaling jobs through Slurm
-│   ├── run_cpu_experiment.sh   # Repeat CPU executions
-│   ├── run_gpu_experiment.sh   # Repeat GPU executions
+│   ├── run_all_tests.sh        # Build and launch correctness tests
+│   ├── run_all_scale.sh        # Build and launch scaling benchmarks
+│   ├── run_collect_metricus.sh # Build and launch metric collection
+│   ├── run_collect_metrics/   # CPU/GPU allocations and collection runners
 │   ├── run_scale/              # Strong/weak scaling benchmarks, ncrit sweep
 │   └── run_tests/              # Slurm test launchers and output validation
 ├── py_apps/
@@ -59,6 +58,7 @@ particles_pipeline_gpu/
 │   ├── debug/                 # Direct-run particle/tree files and timing CSVs (generated)
 │   ├── tests/                 # Slurm test outputs (generated)
 │   ├── scale/                 # Scaling CSVs/logs grouped by run/device/ncrit (generated)
+│   ├── metrics/               # Instrumented experiment CSVs/logs (generated)
 │   ├── strong/                # Strong-scaling figures
 │   ├── weak/                  # Weak-scaling figures
 │   └── particles/mpi/          # PEPC input snapshot and parameter file

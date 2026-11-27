@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-TEST_DIR="$(cd "$(dirname "$0")" && pwd)"
-SCRIPTS_DIR="$(dirname "$TEST_DIR")"
+SCRIPTS_DIR="$(cd "$(dirname "$0")" && pwd)"
 PROJECT_ROOT="$(dirname "$SCRIPTS_DIR")"
+TEST_DIR="$SCRIPTS_DIR/run_tests"
 PYTHON="${PYTHON:-python3}"
 
 export P_SFC_OUTPUT_DIR="${P_SFC_OUTPUT_DIR:-$PROJECT_ROOT/results/tests}"
@@ -18,7 +18,7 @@ cd "$PROJECT_ROOT"
 
 cd "$SCRIPTS_DIR"
 source ./load_modules_gpu.sh
-sh ./compile.sh -DP_SFC_ENABLE_VALIDATION=ON -DBUILD_TESTING=ON "$@"
+sh ./compile.sh -DP_SFC_ENABLE_VALIDATION=ON -DBUILD_TESTING=ON -DP_SFC_COLLECT_METRICS=OFF "$@"
 
 cd "$TEST_DIR"
 bash ./call_tests_cpu.sh
