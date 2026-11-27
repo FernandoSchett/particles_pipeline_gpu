@@ -18,7 +18,7 @@ cd "$PROJECT_ROOT"
 
 cd "$SCRIPTS_DIR"
 source ./load_modules_gpu.sh
-sh ./compile.sh
+sh ./compile.sh -DP_SFC_ENABLE_VALIDATION=ON -DBUILD_TESTING=ON
 
 cd "$TEST_DIR"
 bash ./call_tests_cpu.sh

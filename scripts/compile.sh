@@ -10,5 +10,5 @@ rm -f results.csv
 mkdir build
 cd build
 
-cmake .. -DCMAKE_CUDA_COMPILER="$CUDACXX"
+cmake .. -DCMAKE_CUDA_COMPILER="$CUDACXX" "$@"
 cmake --build .

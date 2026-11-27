@@ -139,6 +139,10 @@ int main(int argc, char **argv)
             cudaStreamSynchronize(gpu_stream);
             MPI_Barrier(MPI_COMM_WORLD);
             tree_end = MPI_Wtime();
+            if (cfg.rank == 0)
+                std::printf("[GLOBAL GPU TREE] leaves=%d nodes=%d ncrit=%d depth=%d\n",
+                            global_tree.leaf_count, global_tree.node_count,
+                            global_tree.ncrit, global_tree.max_depth);
         }
         break;
     }

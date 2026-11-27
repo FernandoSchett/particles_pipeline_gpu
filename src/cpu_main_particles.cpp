@@ -90,6 +90,9 @@ int write_small_debug_outputs(
     int *length_vector,
     const HashedOctree &distributed_tree)
 {
+    if (cfg.power >= 4)
+        return 0;
+
     write_par_cpu(cfg, particles, length_vector);
     if (cfg.alg_type != BUILD_TABLE)
         return 0;

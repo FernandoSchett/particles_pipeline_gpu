@@ -4,6 +4,9 @@ add_library(p_sfc_cpu STATIC
 )
 
 target_compile_features(p_sfc_cpu PUBLIC cxx_std_20)
+if(P_SFC_ENABLE_VALIDATION)
+  target_compile_definitions(p_sfc_cpu PRIVATE P_SFC_ENABLE_VALIDATION)
+endif()
 target_include_directories(p_sfc_cpu
   PUBLIC
     ${CMAKE_CURRENT_LIST_DIR}/include

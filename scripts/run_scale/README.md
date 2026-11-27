@@ -103,3 +103,23 @@ The directory records ncrit because the current CSV schema has no ncrit column.
 count and repetition preceding each executable invocation. Existing output is
 not deleted; an explicitly reused `SCALE_OUTPUT_DIR` appends timings and logs.
 Keep the run folder intact to preserve the parameter context.
+
+### Validation overhead
+
+`run_all_scale.sh` compiles with `-DP_SFC_ENABLE_VALIDATION=OFF` and
+`-DBUILD_TESTING=OFF`. CPU particle-order, MPI-boundary, branch-summary and
+full-tree validation calls are removed by `#ifdef`, with no runtime activation
+branches. `run_all_tests.sh` compiles with both options `ON`.
+
+When using `call_scale_cpu.sh` / `call_scale_gpu.sh` directly, first build with:
+
+```bash
+sh scripts/compile.sh -DP_SFC_ENABLE_VALIDATION=OFF -DBUILD_TESTING=OFF
+```
+
+The flag defaults to `ON` for ordinary builds. Switching between tests and
+benchmarks requires rebuilding; environment variables do not toggle validation.
+Basic argument/error checks and synchronization required by the algorithm remain.
+Both binaries suppress particle/tree exports for power >= 4. GPU tree summary
+printing occurs after the timed region. Old CPU timings that included these
+checks should not be mixed with the new benchmark results.

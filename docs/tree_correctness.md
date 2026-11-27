@@ -155,3 +155,15 @@ CTest registers `p_sfc_cpu_gpu_prefix_mpi_1`, `_2`, `_4` when
 `P_SFC_TEST_GPU=ON`. `p_sfc_prefix_histogram` tests host traversal without CUDA:
 known counts, adaptive depths, empty ranks, shallow occupied leaves, corrupted
 links/keys/intervals, and a count mismatch that preserves the total.
+
+## Validation versus benchmark timing
+
+Internal CPU correctness checks are controlled at compile time by
+`P_SFC_ENABLE_VALIDATION` (default `ON`). `run_all_tests.sh` builds with
+`-DP_SFC_ENABLE_VALIDATION=ON -DBUILD_TESTING=ON`; `run_all_scale.sh` builds with
+both flags `OFF`. `#ifdef` removes optional scans and validation collectives
+from the benchmark call path, including their runtime activation conditions.
+Direct test runners use the existing binary: rebuild with validation `ON`
+after a benchmark build. Required algorithm operations, MPI/CUDA synchronization
+and error checks remain. CPU/GPU particle and tree files are exported only for
+power < 4, after timing. GPU tree summary printing also occurs after timing.

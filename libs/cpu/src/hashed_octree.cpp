@@ -91,6 +91,7 @@ int build_local_hashed_octree(HashedOctree &tree,
     if (ncrit < 1 || max_depth < 1 || max_depth > MORTON_MAX_DEPTH || count < 0 || (count > 0 && particles == nullptr))
         return 1;
 
+#ifdef P_SFC_ENABLE_VALIDATION
     if (count > 1 && !std::is_sorted(
                          particles,
                          particles + count,
@@ -100,6 +101,7 @@ int build_local_hashed_octree(HashedOctree &tree,
                                     static_cast<unsigned long long>(right.key);
                          }))
         return 2;
+#endif
 
     tree.clear();
     tree.nodes.reserve(static_cast<std::size_t>(count) * 2 + 1);
@@ -382,6 +384,7 @@ int exchange_branch_summaries(
                   return left.owner < right.owner;
               });
 
+#ifdef P_SFC_ENABLE_VALIDATION
     std::vector<std::pair<MortonRange, std::uint64_t>> ranges;
     ranges.reserve(all_branches.size());
     std::uint64_t summary_particle_count = 0;
@@ -417,6 +420,9 @@ int exchange_branch_summaries(
     MPI_Allreduce(&local_particles, &global_particles, 1,
                   MPI_UINT64_T, MPI_SUM, communicator);
     return summary_particle_count == global_particles ? 0 : 5;
+#else
+    return 0;
+#endif
 }
 
 int copy_local_branch_subtree(
@@ -810,10 +816,12 @@ int construct_distributed_hashed_octree_cpu(
     if (local_status == 0)
         sort_particles_by_key_cpu(particles, particle_count);
 
+#ifdef P_SFC_ENABLE_VALIDATION
     const int boundary_status = validate_mpi_key_boundaries(
         particles, particle_count, communicator);
     if (local_status == 0)
         local_status = boundary_status;
+#endif
     const KeyInterval rank_interval = get_rank_key_interval(
         cfg.rank, cfg.nprocs, parameters.splitters, cfg.max_depth);
     if (local_status == 0)
@@ -855,11 +863,16 @@ int construct_distributed_hashed_octree_cpu(
 
     MPI_Allreduce(&local_status, &global_status, 1,
                   MPI_INT, MPI_MAX, communicator);
+#ifdef P_SFC_ENABLE_VALIDATION
     if (global_status == 0)
         local_status = validate_distributed_tree(
             distributed_tree, cfg, all_branches, communicator);
     else
         local_status = global_status;
+
+#else
+    local_status = global_status;
+#endif
 
     // Keep legacy local-tree output free from distributed branch metadata.
     for (TreeNode &node : temporary_local_tree.nodes)

@@ -401,8 +401,6 @@ int build_global_distributed_octree_gpu(DistributedGpuOctree &tree,
     if (local_particle_count < 0 || (local_particle_count > 0 && d_particles == nullptr) || ncrit < 1 || max_depth < 1 || max_depth > MORTON_MAX_DEPTH)
         return 1;
 
-    int rank = 0;
-    MPI_Comm_rank(communicator, &rank);
     const auto policy = thrust::cuda::par.on(stream);
 
     if (local_particle_count > 1)
@@ -553,9 +551,6 @@ int build_global_distributed_octree_gpu(DistributedGpuOctree &tree,
     if (status != 0)
         return status;
 
-    if (rank == 0)
-        std::printf("[GLOBAL GPU TREE] leaves=%d nodes=%d ncrit=%d depth=%d\n",
-                    leaf_count, node_count, ncrit, max_depth);
     return 0;
 }
 

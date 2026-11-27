@@ -4,7 +4,7 @@ SCALE_DIR="$(cd "$(dirname "$0")" && pwd)"
 PROJECT_ROOT="$(cd "$SCALE_DIR/../.." && pwd)"
 
 source "$PROJECT_ROOT/scripts/load_modules_gpu.sh"
-sh "$PROJECT_ROOT/scripts/compile.sh"
+sh "$PROJECT_ROOT/scripts/compile.sh" -DP_SFC_ENABLE_VALIDATION=OFF -DBUILD_TESTING=OFF
 
 if [[ -z "${SCALE_OUTPUT_DIR:-}" ]]; then
     mkdir -p "$PROJECT_ROOT/results/scale"

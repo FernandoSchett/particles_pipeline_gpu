@@ -3,6 +3,8 @@ project(P_SFC VERSION 0.0.1 LANGUAGES CXX)
 
 include(CTest)
 
+option(P_SFC_ENABLE_VALIDATION "Enable internal tree correctness checks" ON)
+
 option(P_SFC_BUILD_GPU "Build MPI+CUDA executable" ON)
 
 set(CMAKE_CXX_STANDARD 20) # Set CPP version
