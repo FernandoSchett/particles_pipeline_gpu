@@ -30,14 +30,14 @@ bash scripts/run_scale/call_scale_gpu.sh
 | GPU MPI ranks / GPUs | 1, 2, 4, 8 |
 | Repetitions | 5 for every combination, same seed |
 | Particle exponent | **8**, fixed |
-| Distribution | torus |
+| Distribution | box (uniform cube), triangle (wedge with triangular faces parallel to x–z), torus |
 | Seed | 67 |
 | `maxdepth` | 15 |
 | Algorithm | table: redistribution + tree construction |
 | CPU threads per rank | 1 (`OMP_NUM_THREADS=1`) |
 | Placement | up to 128 CPU ranks/node or 4 GPUs/node |
 
-There are **810 CPU runs + 360 GPU runs = 1,170** by default. No warm-up run is
+There are **2,430 CPU runs + 1,080 GPU runs = 3,510** by default. No warm-up run is
 discarded. Rank counts double up to the configured maximum. Nodes increase
 when ranks exceed the configured per-node limit; one rank uses one GPU in GPU runs.
 
@@ -49,8 +49,8 @@ initial distribution is deliberately unbalanced, proportional to rank + 1,
 and particles are then redistributed by Morton key. The domain size stays
 fixed at power 8; increasing the weak-scaling particle count increases density.
 
-Besides mode, ncrit and resource count, only repetition number and the resulting
-weak-scaling total vary automatically. Distribution, seed, maxdepth and exponent
+Besides mode, ncrit and resource count, distribution, repetition number and the
+resulting weak-scaling total vary automatically. Seed, maxdepth and exponent
 stay fixed within a run. Generation uses seed + rank, so changing rank count can
 change the exact sample even with a fixed seed.
 
@@ -64,7 +64,7 @@ the scripts stop on the first failed execution instead of hiding failed samples.
 ## Configuration
 
 ```bash
-CPU_MAX_NP=128 GPU_MAX_NP=4 REPEATS=3 DIST=box SEED=69 MAXDEPTH=15 \
+CPU_MAX_NP=128 GPU_MAX_NP=4 REPEATS=3 SEED=69 MAXDEPTH=15 \
   bash scripts/run_scale/run_all_scale.sh
 ```
 
@@ -76,8 +76,8 @@ Other environment variables:
   not each individual sample. Adjust for the full sweep and cluster limits.
 - `SCALE_OUTPUT_DIR`: optional destination; defaults to a new unique run folder.
 
-The ncrit list and particle exponent are fixed in the runner scripts.
-`DIST` accepts `box`, `triangle` or `torus`.
+The distribution list, ncrit list and particle exponent are fixed in the runner scripts.
+All three distributions run automatically; `DIST` is no longer an environment override.
 
 ## Outputs
 
@@ -95,7 +95,9 @@ results/scale/run_XXXXXX/
     └── ...
 ```
 
-Each CSV contains all rank counts and repetitions for one device/mode/ncrit.
+The same directory layout is created for `box_pp8_seed67_depth15` and
+`triangle_pp8_seed67_depth15`, separately from `torus_pp8_seed67_depth15`.
+Each CSV contains all rank counts and repetitions for one device/distribution/mode/ncrit.
 The directory records ncrit because the current CSV schema has no ncrit column.
 `config.txt` records fixed settings and allocation ID. Logs identify the rank
 count and repetition preceding each executable invocation. Existing output is

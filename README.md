@@ -178,6 +178,7 @@ bash scripts/run_scale/run_all_scale.sh
 
 Runs CPU and GPU strong/weak scaling with `ncrit=1,2,4,8,16,32,64,128,256`,
 5 repetitions, and power 8. Strong uses 10^8 total particles; weak uses
-10^8 × MPI ranks. Defaults: torus, seed 67, maxdepth 15, CPU ranks 1..256
+10^8 × MPI ranks. Distributions: box, triangle (wedge parallel to x–z), torus.
+Defaults: seed 67, maxdepth 15, CPU ranks 1..256
 and GPUs 1..8 (powers of two). Results go to a new folder under `results/scale/`.
 See [benchmark settings and output layout](scripts/run_scale/README.md).
