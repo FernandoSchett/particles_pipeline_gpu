@@ -39,7 +39,8 @@ particles_pipeline_gpu/
 │   ├── run_gpu_jobs.sh         # Submit GPU scaling jobs through Slurm
 │   ├── run_cpu_experiment.sh   # Repeat CPU executions
 │   ├── run_gpu_experiment.sh   # Repeat GPU executions
-│   └── tests/                  # Slurm test launchers and output validation
+│   ├── run_scale/              # Strong/weak scaling benchmarks, ncrit sweep
+│   └── run_tests/              # Slurm test launchers and output validation
 ├── py_apps/
 │   ├── gen_results.py          # Scaling plots from experiment CSVs
 │   ├── visualise.py            # Interactive particle plots
@@ -57,6 +58,7 @@ particles_pipeline_gpu/
 ├── results/
 │   ├── debug/                 # Direct-run particle/tree files and timing CSVs (generated)
 │   ├── tests/                 # Slurm test outputs (generated)
+│   ├── scale/                 # Scaling CSVs/logs grouped by run/device/ncrit (generated)
 │   ├── strong/                # Strong-scaling figures
 │   ├── weak/                  # Weak-scaling figures
 │   └── particles/mpi/          # PEPC input snapshot and parameter file
@@ -71,7 +73,7 @@ particles_pipeline_gpu/
 - `build/src/p_sfc_exe`: CPU executable.
 - `build/src/gpu_mpi_p_sfc_exe`: GPU executable, enabled by `P_SFC_BUILD_GPU`.
 - `libs/common/tests/` and `libs/cpu/tests/`: C++ tests registered with CTest when `BUILD_TESTING` is enabled.
-- `scripts/tests/`: cluster execution scripts; these also run Python validators on generated files.
+- `scripts/run_tests/`: cluster execution scripts; these also run Python validators on generated files.
 - `.par`, `.tree`, and `.gtree`: particle, CPU tree, and GPU tree outputs written under `results/debug/` by default, or `P_SFC_OUTPUT_DIR`. Slurm tests use `results/tests/`.
 - `visualise.py` searches the project root, `build/`, the current working directory, `results/debug/`, `results/tests/`, and `P_SFC_OUTPUT_DIR` for `particle_file*.par`.
 - `results_strong.csv` and `results_weak.csv`: timing logs written in the output directory. `gen_results.py` defaults to `results/debug/` and accepts `--csv-dir`.

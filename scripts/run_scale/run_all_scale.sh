@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+set -euo pipefail
+SCALE_DIR="$(cd "$(dirname "$0")" && pwd)"
+PROJECT_ROOT="$(cd "$SCALE_DIR/../.." && pwd)"
+
+source "$PROJECT_ROOT/scripts/load_modules_gpu.sh"
+sh "$PROJECT_ROOT/scripts/compile.sh"
+
+if [[ -z "${SCALE_OUTPUT_DIR:-}" ]]; then
+    mkdir -p "$PROJECT_ROOT/results/scale"
+    SCALE_OUTPUT_DIR="$(mktemp -d "$PROJECT_ROOT/results/scale/run_XXXXXX")"
+fi
+mkdir -p "$SCALE_OUTPUT_DIR"
+export SCALE_OUTPUT_DIR="$(cd "$SCALE_OUTPUT_DIR" && pwd)"
+echo "[INFO] Scaling results: $SCALE_OUTPUT_DIR"
+
+bash "$SCALE_DIR/call_scale_cpu.sh"
+bash "$SCALE_DIR/call_scale_gpu.sh"
