@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "particle_types.hpp"
+#include "tree_metrics.hpp"
 
 struct TreeNode
 {
@@ -52,12 +53,18 @@ struct BranchSummary
 
 struct HashedOctree
 {
+#ifdef P_SFC_COLLECT_METRICS
+    TreeMetrics metrics;
+#endif
     std::vector<TreeNode> nodes;
     std::unordered_map<unsigned long long, int> key_to_node;
     int root = -1;
 
     void clear()
     {
+#ifdef P_SFC_COLLECT_METRICS
+        metrics = {};
+#endif
         nodes.clear();
         key_to_node.clear();
         root = -1;
@@ -109,7 +116,11 @@ std::vector<BranchSummary> pack_local_branches(
 int exchange_branch_summaries(
     const std::vector<BranchSummary> &local_branches,
     std::vector<BranchSummary> &all_branches,
-    MPI_Comm communicator, int max_depth = DEFAULT_MAX_DEPTH);
+    MPI_Comm communicator, int max_depth = DEFAULT_MAX_DEPTH
+#ifdef P_SFC_COLLECT_METRICS
+    , double *mpi_seconds = nullptr
+#endif
+    );
 
 int copy_local_branch_subtree(
     const HashedOctree &source,

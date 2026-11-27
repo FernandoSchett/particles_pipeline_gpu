@@ -5,9 +5,13 @@
 #include <mpi.h>
 
 #include "particle_types.hpp"
+#include "tree_metrics.hpp"
 
 struct DistributedGpuOctree
 {
+#ifdef P_SFC_COLLECT_METRICS
+    TreeMetrics metrics;
+#endif
     unsigned long long *d_cornerstone = nullptr;
     unsigned long long *d_node_keys = nullptr;
     int *d_child_offsets = nullptr;

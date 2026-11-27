@@ -411,6 +411,9 @@ int build_global_distributed_octree_gpu(DistributedGpuOctree &tree,
             return status;
     }
 
+#ifdef P_SFC_COLLECT_METRICS
+    TreeMetrics metrics;
+#endif
     const unsigned long long key_space_end = 1ull << (3 * max_depth);
     thrust::device_vector<unsigned long long> cornerstone(2);
     cornerstone[0] = 0;
@@ -442,9 +445,15 @@ int build_global_distributed_octree_gpu(DistributedGpuOctree &tree,
         if (status != 0)
             return status;
 
+#ifdef P_SFC_COLLECT_METRICS
+        const double communication_start = MPI_Wtime();
+#endif
         const int mpi_status = MPI_Allreduce(host_local_counts.data(), host_global_counts.data(),
                                              leaf_count, MPI_UNSIGNED_LONG_LONG, MPI_SUM,
                                              communicator);
+#ifdef P_SFC_COLLECT_METRICS
+        const double communication_seconds = MPI_Wtime() - communication_start;
+#endif
         if (mpi_status != MPI_SUCCESS)
             return 2;
 
@@ -461,6 +470,13 @@ int build_global_distributed_octree_gpu(DistributedGpuOctree &tree,
 
         const int split_count = static_cast<int>(thrust::count(policy,
                                                                 decisions.begin(), decisions.end(), 8));
+#ifdef P_SFC_COLLECT_METRICS
+        metrics.iterations.push_back({iteration, static_cast<long long>(cornerstone.size()),
+                                      static_cast<unsigned long long>(leaf_count),
+                                      static_cast<unsigned long long>(split_count), communication_seconds});
+        metrics.refinements += split_count > 0;
+        metrics.mpi_seconds += communication_seconds;
+#endif
         if (split_count == 0)
             break;
 
@@ -547,6 +563,20 @@ int build_global_distributed_octree_gpu(DistributedGpuOctree &tree,
     tree.node_count = node_count;
     tree.max_depth = max_depth;
     tree.ncrit = ncrit;
+#ifdef P_SFC_COLLECT_METRICS
+    metrics.nodes = node_count;
+    metrics.leaves = leaf_count;
+    int metrics_rank = 0;
+    MPI_Comm_rank(communicator, &metrics_rank);
+    if (metrics_rank == 0) {
+        metrics.logical_nodes = node_count;
+        metrics.logical_leaves = leaf_count;
+    }
+    metrics.memory_bytes = (static_cast<unsigned long long>(leaf_count) + 1) * sizeof(unsigned long long)
+        + static_cast<unsigned long long>(node_count) * (sizeof(unsigned long long) + sizeof(int))
+        + (max_depth + 2) * sizeof(int);
+    tree.metrics = std::move(metrics);
+#endif
     status = check_cuda(cudaStreamSynchronize(stream), "global octree final copy");
     if (status != 0)
         return status;

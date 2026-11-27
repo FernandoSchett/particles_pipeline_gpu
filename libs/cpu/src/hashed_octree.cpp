@@ -123,6 +123,11 @@ int build_local_hashed_octree(HashedOctree &tree,
     if (count == 0)
         return 0;
 
+#ifdef P_SFC_COLLECT_METRICS
+    tree.metrics.iterations.resize(max_depth);
+    for (int level = 0; level < max_depth; ++level)
+        tree.metrics.iterations[level].level = level;
+#endif
     std::vector<PendingNode> pending;
     pending.push_back({tree.root, 0, count});
 
@@ -138,6 +143,9 @@ int build_local_hashed_octree(HashedOctree &tree,
             continue;
         }
 
+#ifdef P_SFC_COLLECT_METRICS
+        ++tree.metrics.iterations[child_level - 1].splits;
+#endif
         int cursor = current.begin;
         int previous_child = -1;
         std::vector<PendingNode> internal_children;
@@ -322,7 +330,11 @@ std::vector<BranchSummary> pack_local_branches(
 int exchange_branch_summaries(
     const std::vector<BranchSummary> &local_branches,
     std::vector<BranchSummary> &all_branches,
-    MPI_Comm communicator, int max_depth)
+    MPI_Comm communicator, int max_depth
+#ifdef P_SFC_COLLECT_METRICS
+    , double *mpi_seconds
+#endif
+    )
 {
     if (local_branches.size() > static_cast<std::size_t>(std::numeric_limits<int>::max()))
         return 1;
@@ -331,8 +343,15 @@ int exchange_branch_summaries(
     MPI_Comm_size(communicator, &nprocs);
     const int local_count = static_cast<int>(local_branches.size());
     std::vector<int> counts(nprocs), displacements(nprocs, 0);
-    if (MPI_Allgather(&local_count, 1, MPI_INT,
-                      counts.data(), 1, MPI_INT, communicator) != MPI_SUCCESS)
+#ifdef P_SFC_COLLECT_METRICS
+    double communication_start = MPI_Wtime();
+#endif
+    const int count_status = MPI_Allgather(&local_count, 1, MPI_INT,
+                      counts.data(), 1, MPI_INT, communicator);
+#ifdef P_SFC_COLLECT_METRICS
+    if (mpi_seconds) *mpi_seconds += MPI_Wtime() - communication_start;
+#endif
+    if (count_status != MPI_SUCCESS)
         return 2;
 
     long long total_count = 0;
@@ -368,10 +387,16 @@ int exchange_branch_summaries(
     MPI_Type_commit(&summary_type);
 
     all_branches.resize(static_cast<std::size_t>(total_count));
+#ifdef P_SFC_COLLECT_METRICS
+    communication_start = MPI_Wtime();
+#endif
     const int gather_status = MPI_Allgatherv(
         local_branches.data(), local_count, summary_type,
         all_branches.data(), counts.data(), displacements.data(),
         summary_type, communicator);
+#ifdef P_SFC_COLLECT_METRICS
+    if (mpi_seconds) *mpi_seconds += MPI_Wtime() - communication_start;
+#endif
     MPI_Type_free(&summary_type);
     if (gather_status != MPI_SUCCESS)
         return 2;
@@ -843,13 +868,27 @@ int construct_distributed_hashed_octree_cpu(
             local_status = 21;
     }
 
+#ifdef P_SFC_COLLECT_METRICS
+    double mpi_seconds = 0;
+    double communication_start = 0;
+#endif
     int global_status = 0;
+#ifdef P_SFC_COLLECT_METRICS
+    communication_start = MPI_Wtime();
+#endif
     MPI_Allreduce(&local_status, &global_status, 1,
                   MPI_INT, MPI_MAX, communicator);
+#ifdef P_SFC_COLLECT_METRICS
+    mpi_seconds += MPI_Wtime() - communication_start;
+#endif
     std::vector<BranchSummary> all_branches;
     if (global_status == 0)
         local_status = exchange_branch_summaries(
-            local_branches, all_branches, communicator, cfg.max_depth);
+            local_branches, all_branches, communicator, cfg.max_depth
+#ifdef P_SFC_COLLECT_METRICS
+            , &mpi_seconds
+#endif
+            );
     else
         local_status = global_status;
     if (local_status == 0)
@@ -861,8 +900,14 @@ int construct_distributed_hashed_octree_cpu(
     if (local_status == 0)
         local_status = compute_global_particle_counts(distributed_tree);
 
+#ifdef P_SFC_COLLECT_METRICS
+    communication_start = MPI_Wtime();
+#endif
     MPI_Allreduce(&local_status, &global_status, 1,
                   MPI_INT, MPI_MAX, communicator);
+#ifdef P_SFC_COLLECT_METRICS
+    mpi_seconds += MPI_Wtime() - communication_start;
+#endif
 #ifdef P_SFC_ENABLE_VALIDATION
     if (global_status == 0)
         local_status = validate_distributed_tree(
@@ -872,6 +917,33 @@ int construct_distributed_hashed_octree_cpu(
 
 #else
     local_status = global_status;
+#endif
+
+#ifdef P_SFC_COLLECT_METRICS
+    auto &metrics = distributed_tree.metrics;
+    metrics.iterations = temporary_local_tree.metrics.iterations;
+    for (const TreeNode &node : temporary_local_tree.nodes)
+        if (node.level < static_cast<int>(metrics.iterations.size()))
+            ++metrics.iterations[node.level].cells;
+    while (!metrics.iterations.empty() && metrics.iterations.back().splits == 0)
+        metrics.iterations.pop_back();
+    metrics.refinements = static_cast<int>(metrics.iterations.size());
+    metrics.mpi_seconds = mpi_seconds;
+    metrics.nodes = distributed_tree.nodes.size();
+    for (const TreeNode &node : distributed_tree.nodes)
+    {
+        metrics.leaves += node.is_leaf;
+        // Count owned nodes once; the replicated fill skeleton belongs to rank zero.
+        if (node.owner == cfg.rank || (node.owner == -1 && cfg.rank == 0))
+        {
+            ++metrics.logical_nodes;
+            metrics.logical_leaves += node.is_leaf;
+        }
+    }
+    // Stored vector capacity + map payload/bucket pointers; allocator/node overhead excluded.
+    metrics.memory_bytes = distributed_tree.nodes.capacity() * sizeof(TreeNode)
+        + distributed_tree.key_to_node.size() * sizeof(decltype(distributed_tree.key_to_node)::value_type)
+        + distributed_tree.key_to_node.bucket_count() * sizeof(void *);
 #endif
 
     // Keep legacy local-tree output free from distributed branch metadata.

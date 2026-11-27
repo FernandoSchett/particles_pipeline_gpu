@@ -123,3 +123,69 @@ Basic argument/error checks and synchronization required by the algorithm remain
 Both binaries suppress particle/tree exports for power >= 4. GPU tree summary
 printing occurs after the timed region. Old CPU timings that included these
 checks should not be mixed with the new benchmark results.
+
+## Optional tree metrics
+
+Enable instrumentation at compile time:
+
+```bash
+bash scripts/run_scale/run_all_scale.sh -DP_SFC_COLLECT_METRICS=ON
+```
+
+Or build without running jobs:
+
+```bash
+sh scripts/compile.sh -DP_SFC_COLLECT_METRICS=ON -DP_SFC_ENABLE_VALIDATION=OFF -DBUILD_TESTING=OFF
+```
+
+`P_SFC_COLLECT_METRICS` defaults to `OFF`. All collection code, counters and
+metric storage are guarded by `#ifdef P_SFC_COLLECT_METRICS`. Collection adds
+work when enabled; use `OFF` for uninstrumented timings. CSV writes and metric
+aggregation collectives happen **after** the existing tree timer stops.
+
+Each output directory additionally receives `tree_metrics_cpu_rank<R>.csv` or
+`tree_metrics_gpu_rank<R>.csv`. Rows append across repetitions. A shared
+`run_id` ties ranks and iteration/summary rows to one construction; columns
+also record device, mode, power, seed, ncrit, maxdepth and number of ranks.
+The original timing CSV format is unchanged.
+
+### Refinement rows (`phase=refinement`, `scope=rank`)
+
+- **GPU:** iteration is the actual refinement round, starting at zero. `cells`
+  is the current number of leaves; `cornerstones` is the number of boundary
+  entries (cells + 1), both **before** splitting. `subdivisions` counts leaves
+  marked to split. `mpi_seconds` measures the histogram `MPI_Allreduce` only,
+  including time waiting for other ranks, excluding device/host copies.
+  The final convergence check is recorded with zero subdivisions.
+- **CPU:** construction is depth-first, not an iterative cornerstone algorithm.
+  Rows aggregate work by parent level, starting at root level zero. `cells`
+  counts local nodes at that level; `subdivisions` counts expanded parents.
+  `cornerstones` is blank (not applicable), and `mpi_seconds` is zero: local
+  subdivision does not communicate. Branch exchange happens afterward.
+
+### Summary rows (`phase=summary`)
+
+- `M`: materialized nodes on this rank. The `scope=global` row in rank zero's
+  CSV counts unique logical nodes, without duplicate fills/remote branches on
+  CPU or duplicate global replicas on GPU.
+- `L`: final leaves, with the same local/global distinction (local CPU counts
+  can include remote leaf stubs).
+- `K`: GPU rounds with at least one split, excluding the convergence check;
+  CPU levels with subdivisions. Global K is the maximum across ranks. These
+  characterize different algorithms and should not be interpreted as equal units
+  of computational work.
+- `mpi_seconds`: accumulated construction communication time per rank; global
+  reports its maximum. CPU includes branch-count Allgather, branch Allgatherv,
+  and the two construction-status Allreduces. Optional correctness-validation
+  collectives are excluded; use validation OFF for benchmark instrumentation.
+- `tree_memory_bytes`: final tree storage, **not peak memory**. GPU counts the
+  exact bytes of the four persistent device arrays. CPU estimates node-vector
+  capacity, hash-map key/value payload and bucket pointers, excluding allocator
+  and hash-node overhead. Particles, build temporaries and metric buffers are
+  excluded. Global memory sums rank storage, including replicas.
+- `T_tree`: the existing construction wall time, including metric collection
+  when enabled but excluding CSV output and metric reductions. Global reports
+  the maximum across ranks. Validation time remains included if validation is ON.
+
+Thus GPU M/L are already global on every rank; do not sum local GPU M/L.
+Use the explicit global summary row when comparing total tree sizes.

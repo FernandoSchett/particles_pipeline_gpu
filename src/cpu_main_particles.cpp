@@ -196,6 +196,9 @@ int main(int argc, char **argv)
             distributed_tree, tree_parameters);
         MPI_Barrier(MPI_COMM_WORLD);
         tree_end = MPI_Wtime();
+#ifdef P_SFC_COLLECT_METRICS
+        write_tree_metrics(cfg, distributed_tree.metrics, tree_end - tree_start);
+#endif
         print_distributed_tree_summary(distributed_tree, cfg);
     }
 

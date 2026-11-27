@@ -182,3 +182,17 @@ Runs CPU and GPU strong/weak scaling with `ncrit=1,2,4,8,16,32,64,128,256`,
 Defaults: seed 67, maxdepth 15, CPU ranks 1..256
 and GPUs 1..8 (powers of two). Results go to a new folder under `results/scale/`.
 See [benchmark settings and output layout](scripts/run_scale/README.md).
+
+### Optional tree metrics
+
+Compile with `-DP_SFC_COLLECT_METRICS=ON` to collect CPU/GPU refinement counts,
+MPI communication time, final nodes/leaves, refinement depth/rounds and final
+storage estimates. Default is OFF, using `#ifdef` to exclude instrumentation.
+
+```bash
+bash scripts/run_scale/run_all_scale.sh -DP_SFC_COLLECT_METRICS=ON
+```
+
+Extra files: `tree_metrics_cpu_rank<R>.csv` / `tree_metrics_gpu_rank<R>.csv` in
+each result directory. See [metric definitions](scripts/run_scale/README.md#optional-tree-metrics)
+for the CPU/GPU iteration distinction and memory-estimate limits.
