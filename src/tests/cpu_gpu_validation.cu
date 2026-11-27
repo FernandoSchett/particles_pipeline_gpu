@@ -58,6 +58,7 @@ void write_histogram(const std::string &path, const std::vector<unsigned long lo
 int main(int argc, char **argv)
 {
     MPI_Init(&argc, &argv);
+    register_MPI_Particle(&MPI_particle);
     ExecConfig cfg{};
     MPI_Comm_rank(MPI_COMM_WORLD, &cfg.rank);
     MPI_Comm_size(MPI_COMM_WORLD, &cfg.nprocs);
@@ -196,6 +197,7 @@ int main(int argc, char **argv)
         std::fprintf(stderr, "rank %d validation FAIL: %s\n", cfg.rank, error.what());
         MPI_Abort(MPI_COMM_WORLD, 1);
     }
+    MPI_Type_free(&MPI_particle);
     MPI_Finalize();
     return 0;
 }
