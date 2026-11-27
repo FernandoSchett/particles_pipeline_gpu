@@ -83,13 +83,23 @@ ctest --test-dir build -R p_sfc_particle_domain --output-on-failure
 
 ### Shared tree parameters
 
-Both binaries accept `--ncrit N` (default **1**) and `--maxdepth D` (default
-**15**, allowed **1..20**). Options may appear before or after the positional
-arguments; the optional PEPC input filename keeps its existing position.
+Both binaries use the same positional arguments:
+
+```text
+binary distribution power seed mode algorithm [input|-] [ncrit] [maxdepth]
+```
+
+`ncrit` defaults to **1**. `maxdepth` defaults to **15** and accepts **1..20**.
+Use `-` in the input position to select the default PEPC file (or when using
+synthetic distributions). Existing commands without tree parameters still work.
 
 ```bash
-mpirun -np 4 ./build/src/p_sfc_exe pepc_shape 3 67 strong table --ncrit 64 --maxdepth 15
-mpirun -np 4 ./build/src/gpu_mpi_p_sfc_exe pepc_shape 3 67 strong table --ncrit 64 --maxdepth 15
+mpirun -np 4 ./build/src/p_sfc_exe pepc_shape 3 67 strong table - 64 15
+mpirun -np 4 ./build/src/gpu_mpi_p_sfc_exe pepc_shape 3 67 strong table - 64 15
+# Explicit input file:
+mpirun -np 4 ./build/src/p_sfc_exe pepc_shape 3 67 strong table /path/to/input.mpi 64 15
+# Synthetic distribution:
+mpirun -np 4 ./build/src/p_sfc_exe box 3 67 strong table - 8 12
 ```
 
 `ncrit` is the desired maximum number of **particles per leaf**. Leaves stop
@@ -100,7 +110,7 @@ level. Changing `ncrit` alone does not change particle keys or MPI partitions.
 CPU retains its global fill root and refines cells crossing rank boundaries
 until branch ownership is unambiguous. GPU retains empty children in its full
 octree. Equal parameters therefore do not imply identical topology/node counts.
-The previous GPU default was 64; use `--ncrit 64` to reproduce that setting.
+The previous GPU default was 64; pass `64` in the `ncrit` position to reproduce that setting.
 
 On the cluster, after rebuilding:
 

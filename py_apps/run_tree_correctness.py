@@ -55,8 +55,7 @@ def run_cases(args, output):
         env = dict(os.environ, P_SFC_OUTPUT_DIR=str(directory), OMP_NUM_THREADS='1', P_SFC_VERIFY_REPLICAS='1')
         launcher = [args.launcher, *args.launcher_arg, args.rank_flag, str(args.ranks)]
         checked(launcher + [str(args.executable.resolve()), 'pepc_shape', '3', '67',
-                            'strong', 'table', str(source), '--ncrit', str(args.ncrit),
-                            '--maxdepth', str(args.maxdepth)], cwd=directory, env=env)
+                            'strong', 'table', str(source), str(args.ncrit), str(args.maxdepth)], cwd=directory, env=env)
         pars = list(directory.glob('*.par'))
         suffix = '.tree' if args.device == 'cpu' else '.gtree'
         trees = list(directory.glob('*' + suffix))

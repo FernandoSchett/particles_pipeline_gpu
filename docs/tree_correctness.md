@@ -34,7 +34,8 @@ python3 py_apps/run_tree_correctness.py --device gpu \
 The runner uses temporary output directories. Add `--output-dir results/tests/edge_cases`
 to retain fixtures and generated files in a unique subdirectory.
 
-Pass `--ncrit 64 --maxdepth 10` to the runner to test another combination.
+The Python runner retains `--ncrit 64 --maxdepth 10` to select another combination;
+it passes these values positionally to the C++/CUDA binaries.
 For existing CPU `.tree` files, pass matching `--ncrit 64 --max-depth 10` to
 `verify_tree_file.py`: this legacy file format does not store those parameters.
 GPU `.gtree` files already store both parameters and the validator reads them.

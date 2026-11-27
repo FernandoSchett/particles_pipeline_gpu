@@ -12,9 +12,9 @@
 #include "particle_types.hpp"
 
 /**
- * @brief Parse shared positional arguments and --ncrit / --maxdepth options.
+ * @brief Parse shared positional arguments: distribution power seed mode algorithm input ncrit maxdepth.
  * @param argc Number of command-line arguments.
- * @param argv Arguments, with optional tree flags anywhere after the executable.
+ * @param argv Positional arguments; use "-" for the default input file.
  * @param cfg Execution configuration; rank must be initialized before parsing.
  * @details ncrit defaults to 1; maxdepth defaults to 15 and accepts 1..20.
  * Invalid options abort MPI before particle allocation or CUDA initialization.
