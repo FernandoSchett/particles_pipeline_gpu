@@ -17,3 +17,5 @@ echo "[INFO] Scaling results: $SCALE_OUTPUT_DIR"
 
 bash "$SCALE_DIR/call_scale_cpu.sh"
 bash "$SCALE_DIR/call_scale_gpu.sh"
+
+"${PYTHON:-python3}" "$PROJECT_ROOT/py_apps/gen_results.py" "$SCALE_OUTPUT_DIR"
