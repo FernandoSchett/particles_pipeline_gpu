@@ -17,3 +17,5 @@ echo "[INFO] Metrics results: $METRICS_OUTPUT_DIR"
 
 bash "$METRICS_DIR/call_collect_metrics_cpu.sh"
 bash "$METRICS_DIR/call_collect_metrics_gpu.sh"
+
+"${PYTHON:-python3}" "$PROJECT_ROOT/py_apps/plot_ncrit_metrics.py" "$METRICS_OUTPUT_DIR"

@@ -36,11 +36,12 @@ particles_pipeline_gpu/
 │   ├── load_modules_gpu.sh     # Cluster modules for GPU execution
 │   ├── run_all_tests.sh        # Build and launch correctness tests
 │   ├── run_all_scale.sh        # Build and launch scaling benchmarks
-│   ├── run_collect_metricus.sh # Build and launch metric collection
+│   ├── run_collect_metrics.sh # Build and launch metric collection
 │   ├── run_collect_metrics/   # CPU/GPU allocations and collection runners
 │   ├── run_scale/              # Strong/weak scaling benchmarks, ncrit sweep
 │   └── run_tests/              # Slurm test launchers and output validation
 ├── py_apps/
+│   ├── plot_ncrit_metrics.py   # Global metrics versus ncrit, CPU/GPU comparison
 │   ├── gen_results.py          # Scaling plots from experiment CSVs
 │   ├── visualise.py            # Interactive particle plots
 │   ├── tree_visualise.py       # CPU hashed octree visualization

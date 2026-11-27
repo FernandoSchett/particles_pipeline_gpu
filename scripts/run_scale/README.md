@@ -131,7 +131,7 @@ The dedicated collection pipeline reuses this experiment matrix and writes to
 and run with:
 
 ```bash
-bash scripts/run_collect_metricus.sh
+bash scripts/run_collect_metrics.sh
 ```
 
 Or build without running jobs:

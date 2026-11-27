@@ -190,7 +190,7 @@ MPI communication time, final nodes/leaves, refinement depth/rounds and final
 storage estimates. Default is OFF, using `#ifdef` to exclude instrumentation.
 
 ```bash
-bash scripts/run_collect_metricus.sh
+bash scripts/run_collect_metrics.sh
 ```
 
 Extra files: `tree_metrics_cpu_rank<R>.csv` / `tree_metrics_gpu_rank<R>.csv` in
@@ -202,10 +202,18 @@ for the CPU/GPU iteration distinction and memory-estimate limits.
 ```bash
 bash scripts/run_all_tests.sh          # Correctness tests
 bash scripts/run_all_scale.sh          # Scaling, metrics OFF by default
-bash scripts/run_collect_metricus.sh   # Same experiment matrix, metrics ON
+bash scripts/run_collect_metrics.sh   # Same experiment matrix, metrics ON
 ```
 
 Auxiliary scripts live in `scripts/run_tests/`, `scripts/run_scale/` and
 `scripts/run_collect_metrics/`. Collection results go to `results/metrics/`;
 set `METRICS_OUTPUT_DIR` to override. See the
 [collection instructions](scripts/run_collect_metrics/README.md).
+
+After metric collection, ncrit comparison graphs are generated automatically in
+`results/metrics/run_XXXXXX/plots/`, together with `ncrit_summary.csv`.
+To regenerate them:
+
+```bash
+python3 py_apps/plot_ncrit_metrics.py results/metrics/run_XXXXXX
+```
