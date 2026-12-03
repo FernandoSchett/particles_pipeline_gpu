@@ -104,6 +104,43 @@ count and repetition preceding each executable invocation. Existing output is
 not deleted; an explicitly reused `SCALE_OUTPUT_DIR` appends timings and logs.
 Keep the run folder intact to preserve the parameter context.
 
+### Scaling plots
+
+`run_all_scale.sh` automatically runs `py_apps/gen_results.py` after both
+allocations finish successfully. To regenerate plots from an existing run:
+
+```bash
+python3 py_apps/gen_results.py results/scale/run_XXXXXX
+```
+
+Requires Matplotlib. Output goes to `plots/` inside that run, separated by
+distribution, power, seed, maxdepth, ncrit and scaling mode:
+
+- `times.png`: mean time and sample standard deviation for each stage,
+  alongside ideal scaling curves.
+- `scaling.png`: strong speedup or weak efficiency for each stage.
+- `stage_share.png`: each stage's percentage of total time, showing bottlenecks.
+- `scaling_summary.csv`: sample counts, means, deviations, baselines,
+  speedups and efficiencies for all configurations.
+
+Stages are Morton key generation, sorting/splitters, MPI redistribution,
+combined load balancing, tree construction and total measured pipeline.
+The stacked chart excludes combined load balancing to avoid double counting.
+Total time excludes allocation, particle generation/input and exports.
+
+Each device uses its own smallest available rank count `p0` as baseline.
+Redistribution and combined load balancing start at at least two ranks,
+because single-rank runs skip MPI redistribution. Strong speedup is
+`T(p0)/T(p)` (ideal: `p/p0`); weak efficiency is `100*T(p0)/T(p)`
+(ideal: 100%). Strong efficiency is also saved in the summary CSV.
+All repetitions are included; one sample has no estimated deviation.
+The script checks constant total N for strong scaling and constant N/p for
+weak scaling. CPU ranks and GPU ranks are different resources, not equivalent
+hardware units. Ideal curves are reference targets, not correctness tests.
+
+Legacy flat CSV folders are accepted with `--csv-dir PATH`, but cannot identify
+distribution, ncrit or maxdepth: do not mix those configurations in flat files.
+
 ### Validation overhead
 
 `run_all_scale.sh` compiles with `-DP_SFC_ENABLE_VALIDATION=OFF` and

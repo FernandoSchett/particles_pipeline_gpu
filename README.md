@@ -155,6 +155,10 @@ limit both the Slurm reservation and the process counts selected from the test l
 `visualise.py` also searches both output folders. `gen_results.py` reads timing
 CSVs from `results/debug/` by default; use `--csv-dir PATH` for another folder
 containing both `results_strong.csv` and `results_weak.csv`.
+For scaling benchmarks, `run_all_scale.sh` generates stage timing, scaling and
+time-share plots automatically in the run's `plots/` folder. Regenerate them
+with `python3 py_apps/gen_results.py results/scale/run_XXXXXX`;
+see [scaling plots](scripts/run_scale/README.md#scaling-plots).
 
 The PEPC snapshot contains repeated Morton keys. The test suite uses
 `verify_par_file.py --key-partitions RANKS` to validate the exact quantile

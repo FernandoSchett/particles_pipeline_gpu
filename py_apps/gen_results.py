@@ -125,6 +125,13 @@ def plot_config(config, runs, summary, output):
     for kind in ('times', 'scaling'):
         figure, axes = plt.subplots(2, 3, figsize=(17, 9))
         for axis, (stage, label) in zip(axes.flat, STAGES.items()):
+            if kind == 'times':
+                positive = all(summary[d, p, stage]['mean'] >
+                               (summary[d, p, stage]['std'] or 0) for d, p in runs)
+                if positive:
+                    axis.set_yscale('log')
+                else:
+                    axis.set_yscale('symlog', linthresh=1e-6)
             for device in devices:
                 ps = sorted(p for d, p in runs if d == device)
                 if kind == 'times':
@@ -136,8 +143,6 @@ def plot_config(config, runs, summary, output):
                     if valid:
                         axis.plot(*zip(*valid), '--', color=COLORS[device], alpha=.6,
                                   label=f'{device.upper()} ideal')
-                    # Zero single-rank redistribution times cannot be shown on a log axis.
-                    axis.set_yscale('symlog', linthresh=1e-6)
                 else:
                     field = 'speedup' if mode == 'strong' else 'efficiency'
                     ps = [p for p in ps if summary[device, p, stage][field] is not None]
