@@ -58,6 +58,10 @@ for dist in "${DISTS[@]}"; do
       mv "${generated_trees[0]}" \
         "$P_SFC_OUTPUT_DIR/tree_file_gpu_${dist}_seed${seed}_${MODE}_n${np}_pp${PP}.gtree"
 
+      # Compare both refinement protocols and a recursive reference on adversarial inputs.
+      srun --nodes="$nodes" --ntasks="$np" --ntasks-per-node="$tasks_per_node" \
+        --gpus-per-task=1 "$PROJECT_ROOT/build/src/p_sfc_gpu_refinement_tests"
+
       # One MPI job, with host/device copies of the SAME input on every rank.
       prefix_dir="$P_SFC_OUTPUT_DIR/prefix_validation/n${np}"
       mkdir -p "$prefix_dir"

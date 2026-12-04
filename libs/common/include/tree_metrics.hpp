@@ -11,11 +11,13 @@ struct RefinementMetrics
     unsigned long long cells = 0;
     unsigned long long splits = 0;
     double mpi_seconds = 0;
+    int shared_cells = -1; // GPU partition crossings; -1 for dense/CPU.
 };
 
 struct TreeMetrics
 {
     std::vector<RefinementMetrics> iterations;
+    const char *refinement_method = "cpu";
     unsigned long long nodes = 0, leaves = 0;
     unsigned long long logical_nodes = 0, logical_leaves = 0;
     unsigned long long memory_bytes = 0;

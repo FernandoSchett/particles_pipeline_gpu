@@ -33,6 +33,8 @@ int main(int argc, char **argv)
     cfg.device = "gpu";
     parse_execution_args(argc, argv, cfg);
     setup_output_directory(cfg);
+    if (cfg.rank == 0)
+        std::printf("[GPU REFINEMENT] %s\n", DEFAULT_PARTITION_AWARE ? "partition-aware" : "dense");
 
     int gpus = 0;
     cudaGetDeviceCount(&gpus);

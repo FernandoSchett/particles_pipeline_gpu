@@ -3,9 +3,9 @@
  * @brief Build a replicated global GPU octree from distributed Morton keys.
  * @details build_global_distributed_octree_gpu() executes this sequence:
  * 1. Sort local particle keys with Thrust and initialize one root cornerstone interval.
- * 2. cornerstone_histogram_kernel(): count local particles in each leaf interval.
- * 3. MPI_Allreduce(): sum leaf counts globally through host buffers.
- * 4. rebalance_decision_kernel(): mark overloaded leaves for subdivision.
+ * 2. Partition-aware mode: count owned leaves and only the shared intervals.
+ * 3. Reduce shared counts and exchange split IDs (dense mode reduces all counts).
+ * 4. Mark the same overloaded leaves for subdivision on every GPU.
  * 5. Thrust exclusive_scan() and rebalance_cornerstone_kernel(): allocate positions and write new boundaries.
  *    Repeat steps 2 through 5 until no leaf can split under the occupancy and depth limits.
  * 6. generate_nodes_kernel(): map cornerstone boundaries directly to nodes; sort with Thrust.
@@ -17,6 +17,7 @@
  */
 #include "distributed_octree.hcu"
 #include "cornerstone_nodes.hpp"
+#include "partition_refinement.hpp"
 
 #include <algorithm>
 #include <climits>
@@ -32,6 +33,8 @@
 #include <thrust/device_vector.h>
 #include <thrust/execution_policy.h>
 #include <thrust/reduce.h>
+#include <thrust/remove.h>
+#include <thrust/fill.h>
 #include <thrust/scan.h>
 #include <thrust/sort.h>
 
@@ -315,6 +318,146 @@ int copy_vector_to_raw(const thrust::device_vector<int> &source,
                       "octree copy");
 }
 
+/** @brief Locate partition endpoints in the current replicated cornerstone array. */
+__global__ void partition_cuts_kernel(const unsigned long long *keys, int leaves,
+                                     const unsigned long long *partitions, int ranks,
+                                     int *cuts, int *crossing)
+{
+    for (int r = blockIdx.x * blockDim.x + threadIdx.x; r <= ranks; r += blockDim.x * gridDim.x)
+    {
+        const int cut = lower_bound_node_key(keys, 0, leaves + 1, partitions[r]);
+        cuts[r] = cut;
+        crossing[r] = keys[cut] == partitions[r] ? -1 : cut - 1;
+    }
+}
+
+/** @brief Emit split IDs only for leaves fully owned by this rank. */
+__global__ void owned_splits_kernel(const t_particle *particles, int count,
+                                    const unsigned long long *keys, int first, int size,
+                                    unsigned long long begin, unsigned long long end,
+                                    unsigned long long ncrit, int *splits)
+{
+    for (int i = blockIdx.x * blockDim.x + threadIdx.x; i < size; i += blockDim.x * gridDim.x)
+    {
+        const int leaf = first + i;
+        splits[i] = -1;
+        if (keys[leaf] < begin || keys[leaf + 1] > end || keys[leaf + 1] - keys[leaf] <= 1) continue;
+        const int a = lower_bound_particle_key(particles, count, keys[leaf]);
+        const int b = lower_bound_particle_key(particles, count, keys[leaf + 1]);
+        if (static_cast<unsigned long long>(b - a) > ncrit) splits[i] = leaf;
+    }
+}
+
+/** @brief Count only leaves crossed by at least one partition boundary. */
+__global__ void shared_counts_kernel(const t_particle *particles, int count,
+                                     const unsigned long long *keys, const int *shared,
+                                     int size, unsigned long long *counts)
+{
+    for (int i = blockIdx.x * blockDim.x + threadIdx.x; i < size; i += blockDim.x * gridDim.x)
+    {
+        const int leaf = shared[i];
+        counts[i] = lower_bound_particle_key(particles, count, keys[leaf + 1])
+                  - lower_bound_particle_key(particles, count, keys[leaf]);
+    }
+}
+
+__global__ void mark_splits_kernel(const int *splits, int size, int *decisions)
+{
+    for (int i = blockIdx.x * blockDim.x + threadIdx.x; i < size; i += blockDim.x * gridDim.x)
+        decisions[splits[i]] = 8;
+}
+
+/**
+ * @brief Reduce shared occupancies and replicate sparse refinement decisions.
+ * @details Only R <= P-1 counts are reduced; split IDs still need global dissemination.
+ * @param shared_count Number of distinct leaves crossing partition boundaries.
+ * @param communication_seconds MPI time only, populated when metrics are enabled.
+ */
+int partition_decisions(const t_particle *particles, int particle_count,
+                        const thrust::device_vector<unsigned long long>& keys,
+                        const std::vector<unsigned long long>& partitions,
+                        const thrust::device_vector<unsigned long long>& device_partitions,
+                        int rank, int ncrit, MPI_Comm comm, cudaStream_t stream,
+                        thrust::device_vector<int>& decisions, int& shared_count,
+                        double& communication_seconds)
+{
+    const int ranks = static_cast<int>(partitions.size()) - 1;
+    const int leaves = static_cast<int>(keys.size()) - 1;
+    const auto policy = thrust::cuda::par.on(stream);
+    thrust::device_vector<int> device_cuts(ranks + 1), device_crossing(ranks + 1);
+    partition_cuts_kernel<<<grid_size(ranks + 1), block_size, 0, stream>>>(
+        thrust::raw_pointer_cast(keys.data()), leaves,
+        thrust::raw_pointer_cast(device_partitions.data()), ranks,
+        thrust::raw_pointer_cast(device_cuts.data()), thrust::raw_pointer_cast(device_crossing.data()));
+    std::vector<int> cuts(ranks + 1), crossing(ranks + 1);
+    int status = check_cuda(cudaMemcpyAsync(cuts.data(), thrust::raw_pointer_cast(device_cuts.data()),
+                                            cuts.size() * sizeof(int), cudaMemcpyDeviceToHost, stream), "partition cuts");
+    if (status) return status;
+    status = check_cuda(cudaMemcpyAsync(crossing.data(), thrust::raw_pointer_cast(device_crossing.data()),
+                                        crossing.size() * sizeof(int), cudaMemcpyDeviceToHost, stream), "partition crossings");
+    if (status) return status;
+    status = check_cuda(cudaStreamSynchronize(stream), "partition cuts synchronization");
+    if (status) return status;
+    const auto shared = partition_refinement::shared_leaves(crossing);
+    shared_count = static_cast<int>(shared.size());
+
+    const int first = crossing[rank] >= 0 ? crossing[rank] : cuts[rank];
+    const int size = partitions[rank] == partitions[rank + 1] ? 0 : cuts[rank + 1] - first;
+    thrust::device_vector<int> local_splits(size);
+    owned_splits_kernel<<<grid_size(size), block_size, 0, stream>>>(
+        particles, particle_count, thrust::raw_pointer_cast(keys.data()), first, size,
+        partitions[rank], partitions[rank + 1], ncrit, thrust::raw_pointer_cast(local_splits.data()));
+    auto local_end = thrust::remove(policy, local_splits.begin(), local_splits.end(), -1);
+    std::vector<int> host_splits(local_end - local_splits.begin());
+    if (!host_splits.empty())
+    {
+        status = check_cuda(cudaMemcpyAsync(host_splits.data(), thrust::raw_pointer_cast(local_splits.data()),
+                                            host_splits.size() * sizeof(int), cudaMemcpyDeviceToHost, stream), "owned splits");
+        if (status) return status;
+    }
+    status = check_cuda(cudaStreamSynchronize(stream), "owned splits synchronization");
+    if (status) return status;
+
+    if (shared_count)
+    {
+        thrust::device_vector<int> device_shared(shared);
+        thrust::device_vector<unsigned long long> device_counts(shared_count);
+        shared_counts_kernel<<<grid_size(shared_count), block_size, 0, stream>>>(
+            particles, particle_count, thrust::raw_pointer_cast(keys.data()),
+            thrust::raw_pointer_cast(device_shared.data()), shared_count, thrust::raw_pointer_cast(device_counts.data()));
+        std::vector<unsigned long long> counts(shared_count);
+        status = check_cuda(cudaMemcpyAsync(counts.data(), thrust::raw_pointer_cast(device_counts.data()),
+                                            counts.size() * sizeof(unsigned long long), cudaMemcpyDeviceToHost, stream), "shared counts");
+        if (status) return status;
+        status = check_cuda(cudaStreamSynchronize(stream), "shared counts synchronization");
+        if (status) return status;
+#ifdef P_SFC_COLLECT_METRICS
+        const double start = MPI_Wtime();
+#endif
+        const int mpi_status = MPI_Allreduce(MPI_IN_PLACE, counts.data(), shared_count,
+                                             MPI_UNSIGNED_LONG_LONG, MPI_SUM, comm);
+#ifdef P_SFC_COLLECT_METRICS
+        communication_seconds += MPI_Wtime() - start;
+#endif
+        if (mpi_status != MPI_SUCCESS) return 2;
+        // Integer boundaries cannot cross a width-one cell: shared leaves can split.
+        if (rank == 0)
+            for (int i = 0; i < shared_count; ++i)
+                if (counts[i] > static_cast<unsigned long long>(ncrit)) host_splits.push_back(shared[i]);
+    }
+    std::vector<int> global_splits;
+    status = partition_refinement::exchange_splits(host_splits, global_splits, comm, &communication_seconds);
+    if (status) return status;
+    thrust::device_vector<int> device_splits(global_splits);
+    thrust::fill(policy, decisions.begin(), decisions.end(), 1);
+    mark_splits_kernel<<<grid_size(static_cast<int>(global_splits.size())), block_size, 0, stream>>>(
+        thrust::raw_pointer_cast(device_splits.data()), static_cast<int>(global_splits.size()),
+        thrust::raw_pointer_cast(decisions.data()));
+    status = check_cuda(cudaGetLastError(), "partition decisions launch");
+    if (status) return status;
+    return check_cuda(cudaStreamSynchronize(stream), "partition decisions synchronization");
+}
+
 /**
  * @brief Append the object representation of a value to a host byte buffer.
  * @tparam T Scalar type stored in the binary file.
@@ -356,9 +499,10 @@ void free_distributed_octree_gpu(DistributedGpuOctree &tree,
 /**
  * @brief Construct the same global octree topology on every participating GPU.
  * @details Particle ownership remains distributed, while the full topology is replicated.
- * Leaf histograms pass through host memory for MPI_Allreduce. Refinement only splits leaves.
+ * Partition-aware mode reduces only shared occupancies and exchanges split IDs.
+ * Dense mode reduces all leaf occupancies. Both keep topology replicated and only split leaves.
  * @return Zero on success; nonzero for invalid input, MPI failure, size overflow, or a CUDA error.
- * @pre All ranks participate with the same ncrit and max_depth.
+ * @pre All ranks participate with the same ncrit, max_depth and partition_aware mode.
  * @note Thrust operations may also throw exceptions.
  *
  * @param tree Output tree; previous device arrays are released when replaced.
@@ -368,13 +512,14 @@ void free_distributed_octree_gpu(DistributedGpuOctree &tree,
  * @param max_depth Morton precision and maximum subdivision depth (1..20).
  * @param stream CUDA stream for tree operations.
  * @param communicator MPI communicator whose ranks collectively build the tree.
+ * @param partition_aware Use disjoint rank-ordered Morton ownership; false retains dense refinement.
  */
 int build_global_distributed_octree_gpu(DistributedGpuOctree &tree,
                                         t_particle *d_particles,
                                         int local_particle_count,
                                         int ncrit,
                                         cudaStream_t stream,
-                                        MPI_Comm communicator, int max_depth)
+                                        MPI_Comm communicator, int max_depth, bool partition_aware)
 {
     static_assert(3 * MORTON_MAX_DEPTH < 63, "Morton key depth exceeds 64 bits");
     if (local_particle_count < 0 || (local_particle_count > 0 && d_particles == nullptr) || ncrit < 1 || max_depth < 1 || max_depth > MORTON_MAX_DEPTH)
@@ -392,8 +537,48 @@ int build_global_distributed_octree_gpu(DistributedGpuOctree &tree,
 
 #ifdef P_SFC_COLLECT_METRICS
     TreeMetrics metrics;
+    metrics.refinement_method = partition_aware ? "partition" : "dense";
 #endif
     const unsigned long long key_space_end = 1ull << (3 * max_depth);
+    int rank = 0, ranks = 1;
+    MPI_Comm_rank(communicator, &rank);
+    MPI_Comm_size(communicator, &ranks);
+    std::vector<unsigned long long> partitions;
+    thrust::device_vector<unsigned long long> device_partitions;
+    if (partition_aware)
+    {
+        unsigned long long extrema[2] = {key_space_end, key_space_end};
+        if (local_particle_count)
+        {
+            t_particle first, last;
+            int status = check_cuda(cudaMemcpyAsync(&first, d_particles, sizeof(t_particle),
+                                                    cudaMemcpyDeviceToHost, stream), "partition first particle");
+            if (status) return status;
+            status = check_cuda(cudaMemcpyAsync(&last, d_particles + local_particle_count - 1, sizeof(t_particle),
+                                                cudaMemcpyDeviceToHost, stream), "partition last particle");
+            if (status) return status;
+            status = check_cuda(cudaStreamSynchronize(stream), "partition extrema synchronization");
+            if (status) return status;
+            extrema[0] = first.key;
+            extrema[1] = last.key;
+        }
+        std::vector<unsigned long long> ranges(2 * ranks);
+#ifdef P_SFC_COLLECT_METRICS
+        const double start = MPI_Wtime();
+#endif
+        const int status = MPI_Allgather(extrema, 2, MPI_UNSIGNED_LONG_LONG, ranges.data(),
+                                         2, MPI_UNSIGNED_LONG_LONG, communicator);
+#ifdef P_SFC_COLLECT_METRICS
+        metrics.mpi_seconds += MPI_Wtime() - start;
+#endif
+        if (status != MPI_SUCCESS) return 2;
+        if (!partition_refinement::make_boundaries(ranges, key_space_end, partitions))
+        {
+            if (rank == 0) std::fprintf(stderr, "Partition-aware refinement requires disjoint, rank-ordered Morton ranges.\n");
+            return 1;
+        }
+        device_partitions = partitions;
+    }
     thrust::device_vector<unsigned long long> cornerstone(2);
     cornerstone[0] = 0;
     cornerstone[1] = key_space_end;
@@ -401,58 +586,71 @@ int build_global_distributed_octree_gpu(DistributedGpuOctree &tree,
     for (int iteration = 0; iteration <= max_depth; ++iteration)
     {
         const int leaf_count = static_cast<int>(cornerstone.size()) - 1;
-        thrust::device_vector<unsigned long long> local_counts(leaf_count);
-        cornerstone_histogram_kernel<<<grid_size(leaf_count), block_size, 0, stream>>>(
-            d_particles, local_particle_count,
-            thrust::raw_pointer_cast(cornerstone.data()), leaf_count,
-            thrust::raw_pointer_cast(local_counts.data()));
-
-        int status = check_cuda(cudaGetLastError(), "cornerstone histogram launch");
-        if (status != 0)
-            return status;
-
-        std::vector<unsigned long long> host_local_counts(leaf_count);
-        std::vector<unsigned long long> host_global_counts(leaf_count);
-        status = check_cuda(cudaMemcpyAsync(host_local_counts.data(),
-                                            thrust::raw_pointer_cast(local_counts.data()),
-                                            static_cast<std::size_t>(leaf_count) * sizeof(unsigned long long),
-                                            cudaMemcpyDeviceToHost, stream),
-                            "cornerstone histogram copy");
-        if (status != 0)
-            return status;
-        status = check_cuda(cudaStreamSynchronize(stream), "cornerstone histogram synchronization");
-        if (status != 0)
-            return status;
-
-#ifdef P_SFC_COLLECT_METRICS
-        const double communication_start = MPI_Wtime();
-#endif
-        const int mpi_status = MPI_Allreduce(host_local_counts.data(), host_global_counts.data(),
-                                             leaf_count, MPI_UNSIGNED_LONG_LONG, MPI_SUM,
-                                             communicator);
-#ifdef P_SFC_COLLECT_METRICS
-        const double communication_seconds = MPI_Wtime() - communication_start;
-#endif
-        if (mpi_status != MPI_SUCCESS)
-            return 2;
-
-        thrust::device_vector<unsigned long long> global_counts(host_global_counts);
         thrust::device_vector<int> decisions(leaf_count);
-        rebalance_decision_kernel<<<grid_size(leaf_count), block_size, 0, stream>>>(
-            thrust::raw_pointer_cast(cornerstone.data()),
-            thrust::raw_pointer_cast(global_counts.data()), leaf_count,
-            static_cast<unsigned long long>(ncrit),
-            thrust::raw_pointer_cast(decisions.data()));
-        status = check_cuda(cudaGetLastError(), "cornerstone rebalance decision launch");
-        if (status != 0)
-            return status;
+        int status = 0, shared_count = -1;
+        double communication_seconds = 0;
+        if (partition_aware)
+        {
+            status = partition_decisions(d_particles, local_particle_count, cornerstone,
+                partitions, device_partitions, rank, ncrit, communicator, stream,
+                decisions, shared_count, communication_seconds);
+            if (status) return status;
+        }
+        else
+        {
+            thrust::device_vector<unsigned long long> local_counts(leaf_count);
+            cornerstone_histogram_kernel<<<grid_size(leaf_count), block_size, 0, stream>>>(
+                d_particles, local_particle_count,
+                thrust::raw_pointer_cast(cornerstone.data()), leaf_count,
+                thrust::raw_pointer_cast(local_counts.data()));
+
+            status = check_cuda(cudaGetLastError(), "cornerstone histogram launch");
+            if (status != 0)
+                return status;
+
+            std::vector<unsigned long long> host_local_counts(leaf_count);
+            std::vector<unsigned long long> host_global_counts(leaf_count);
+            status = check_cuda(cudaMemcpyAsync(host_local_counts.data(),
+                                                thrust::raw_pointer_cast(local_counts.data()),
+                                                static_cast<std::size_t>(leaf_count) * sizeof(unsigned long long),
+                                                cudaMemcpyDeviceToHost, stream),
+                                "cornerstone histogram copy");
+            if (status != 0)
+                return status;
+            status = check_cuda(cudaStreamSynchronize(stream), "cornerstone histogram synchronization");
+            if (status != 0)
+                return status;
+
+#ifdef P_SFC_COLLECT_METRICS
+            const double communication_start = MPI_Wtime();
+#endif
+            const int mpi_status = MPI_Allreduce(host_local_counts.data(), host_global_counts.data(),
+                                                 leaf_count, MPI_UNSIGNED_LONG_LONG, MPI_SUM,
+                                                 communicator);
+#ifdef P_SFC_COLLECT_METRICS
+            communication_seconds = MPI_Wtime() - communication_start;
+#endif
+            if (mpi_status != MPI_SUCCESS)
+                return 2;
+
+            thrust::device_vector<unsigned long long> global_counts(host_global_counts);
+            rebalance_decision_kernel<<<grid_size(leaf_count), block_size, 0, stream>>>(
+                thrust::raw_pointer_cast(cornerstone.data()),
+                thrust::raw_pointer_cast(global_counts.data()), leaf_count,
+                static_cast<unsigned long long>(ncrit),
+                thrust::raw_pointer_cast(decisions.data()));
+            status = check_cuda(cudaGetLastError(), "cornerstone rebalance decision launch");
+            if (status != 0)
+                return status;
+
+        }
 
         const int split_count = static_cast<int>(thrust::count(policy,
                                                                 decisions.begin(), decisions.end(), 8));
 #ifdef P_SFC_COLLECT_METRICS
         metrics.iterations.push_back({iteration, static_cast<long long>(cornerstone.size()),
                                       static_cast<unsigned long long>(leaf_count),
-                                      static_cast<unsigned long long>(split_count), communication_seconds});
+                                      static_cast<unsigned long long>(split_count), communication_seconds, shared_count});
         metrics.refinements += split_count > 0;
         metrics.mpi_seconds += communication_seconds;
 #endif

@@ -23,3 +23,7 @@ set_target_properties(p_sfc_gpu PROPERTIES
   CUDA_STANDARD 17
   POSITION_INDEPENDENT_CODE ON
 )
+
+if(P_SFC_PARTITION_AWARE)
+  target_compile_definitions(p_sfc_gpu PUBLIC P_SFC_PARTITION_AWARE)
+endif()

@@ -167,3 +167,11 @@ Direct test runners use the existing binary: rebuild with validation `ON`
 after a benchmark build. Required algorithm operations, MPI/CUDA synchronization
 and error checks remain. CPU/GPU particle and tree files are exported only for
 power < 4, after timing. GPU tree summary printing also occurs after timing.
+
+## Partition-aware versus dense GPU refinement
+
+The GPU test pipeline also runs `p_sfc_gpu_refinement_tests` at each selected
+rank count. It compares the complete output arrays of both algorithms and an
+independent recursive leaf reference on adversarial inputs. Host-only MPI tests
+exercise the sparse communication separately. See
+[partition-aware tree validation](partition_aware_tree.md#validation).

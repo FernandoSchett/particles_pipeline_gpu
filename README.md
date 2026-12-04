@@ -221,3 +221,9 @@ To regenerate them:
 ```bash
 python3 py_apps/plot_ncrit_metrics.py results/metrics/run_XXXXXX
 ```
+
+GPU global-tree refinement now defaults to `P_SFC_PARTITION_AWARE=ON`, reusing
+Morton ownership and reducing only shared leaf counts. The dense reference is
+available with `-DP_SFC_PARTITION_AWARE=OFF`. See
+[partition-aware refinement](docs/partition_aware_tree.md) for comparisons,
+communication metrics and validation.

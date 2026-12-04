@@ -53,6 +53,27 @@ void write_tree_metrics(const ExecConfig &cfg, const TreeMetrics &metrics, doubl
         }
         out.close();
         if (!out) throw std::runtime_error("Could not write " + filename);
+        if (std::string(cfg.device) == "gpu") {
+            const std::string refinement_file = std::string(cfg.output_dir)
+                + "/tree_refinement_gpu_rank" + std::to_string(cfg.rank) + ".csv";
+            const bool new_file = !std::filesystem::exists(refinement_file)
+                || std::filesystem::file_size(refinement_file) == 0;
+            std::ofstream refinement(refinement_file, std::ios::app);
+            if (new_file)
+                refinement << "run_id,method,nprocs,rank,iteration,leaves,shared_leaves,reduced_counts,split_ids,mpi_seconds\n";
+            refinement << std::setprecision(17);
+            for (const auto &iteration : metrics.iterations) {
+                refinement << run_id << ',' << metrics.refinement_method << ',' << cfg.nprocs << ','
+                    << cfg.rank << ',' << iteration.level << ',' << iteration.cells << ',';
+                if (iteration.shared_cells >= 0) refinement << iteration.shared_cells;
+                refinement << ',' << (iteration.shared_cells >= 0
+                    ? static_cast<unsigned long long>(iteration.shared_cells) : iteration.cells)
+                    << ',' << (iteration.shared_cells >= 0 ? iteration.splits : 0)
+                    << ',' << iteration.mpi_seconds << '\n';
+            }
+            refinement.close();
+            if (!refinement) throw std::runtime_error("Could not write " + refinement_file);
+        }
     } catch (const std::exception &error) {
         std::fprintf(stderr, "Tree metrics: %s\n", error.what());
         MPI_Abort(MPI_COMM_WORLD, 1);

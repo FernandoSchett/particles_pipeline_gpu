@@ -7,6 +7,12 @@
 #include "particle_types.hpp"
 #include "tree_metrics.hpp"
 
+#ifdef P_SFC_PARTITION_AWARE
+constexpr bool DEFAULT_PARTITION_AWARE = true;
+#else
+constexpr bool DEFAULT_PARTITION_AWARE = false;
+#endif
+
 struct DistributedGpuOctree
 {
 #ifdef P_SFC_COLLECT_METRICS
@@ -28,7 +34,8 @@ int build_global_distributed_octree_gpu(DistributedGpuOctree &tree,
                                         int local_particle_count,
                                         int ncrit,
                                         cudaStream_t stream,
-                                        MPI_Comm communicator, int max_depth = DEFAULT_MAX_DEPTH);
+                                        MPI_Comm communicator, int max_depth = DEFAULT_MAX_DEPTH,
+                                        bool partition_aware = DEFAULT_PARTITION_AWARE);
 
 int write_global_distributed_octree_gpu(const DistributedGpuOctree &tree,
                                          const t_particle *d_particles,

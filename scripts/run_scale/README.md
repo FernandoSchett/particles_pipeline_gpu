@@ -193,8 +193,11 @@ The original timing CSV format is unchanged.
 - **GPU:** iteration is the actual refinement round, starting at zero. `cells`
   is the current number of leaves; `cornerstones` is the number of boundary
   entries (cells + 1), both **before** splitting. `subdivisions` counts leaves
-  marked to split. `mpi_seconds` measures the histogram `MPI_Allreduce` only,
-  including time waiting for other ranks, excluding device/host copies.
+  marked to split. `mpi_seconds` measures refinement collectives, including
+  time waiting for other ranks, excluding device/host copies. Dense mode uses
+  a full histogram reduction; partition-aware mode reduces shared counts and
+  disseminates split IDs. See [partition-aware refinement](../../docs/partition_aware_tree.md)
+  for the additional communication metrics CSV and comparison commands.
   The final convergence check is recorded with zero subdivisions.
 - **CPU:** construction is depth-first, not an iterative cornerstone algorithm.
   Rows aggregate work by parent level, starting at root level zero. `cells`
@@ -228,3 +231,10 @@ The original timing CSV format is unchanged.
 
 Thus GPU M/L are already global on every rank; do not sum local GPU M/L.
 Use the explicit global summary row when comparing total tree sizes.
+
+## GPU refinement backend
+
+`P_SFC_PARTITION_AWARE=ON` (default) uses Morton ownership to reduce only shared
+leaf occupancies and then exchange split IDs. Pass `-DP_SFC_PARTITION_AWARE=OFF`
+to `run_all_scale.sh` for the dense reference, using a separate results directory.
+See [algorithm and validation](../../docs/partition_aware_tree.md).

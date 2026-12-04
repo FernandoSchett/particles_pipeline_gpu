@@ -10,7 +10,7 @@ MAXDEPTH="${MAXDEPTH:-15}"
 REPEATS="${REPEATS:-5}"
 MAX_NP="${GPU_MAX_NP:-8}"
 GPU_PER_NODE="${GPU_PER_NODE:-4}"
-POWER=8
+POWER=3
 NCRITS=(1 2 4 8 16 32 64 128 256)
 export OMP_NUM_THREADS=1
 
@@ -24,6 +24,9 @@ for DIST in "${DISTS[@]}"; do
     printf 'device=gpu\ndistribution=%s\npower=%s\nseed=%s\nmaxdepth=%s\nrepeats=%s\nmax_ranks=%s\nranks_per_node=%s\njob_id=%s\n' \
         "$DIST" "$POWER" "$SEED" "$MAXDEPTH" "$REPEATS" "$MAX_NP" "$GPU_PER_NODE" "${SLURM_JOB_ID:-manual}" \
         > "$BASE_OUTPUT/config.txt"
+    # Record the compiled backend alongside timings, without changing the CSV schema.
+    partition_aware="$(sed -n 's/^P_SFC_PARTITION_AWARE:BOOL=//p' "$PROJECT_ROOT/build/CMakeCache.txt")"
+    printf 'partition_aware=%s\n' "$partition_aware" >> "$BASE_OUTPUT/config.txt"
 
     for mode in strong weak; do
         for ncrit in "${NCRITS[@]}"; do

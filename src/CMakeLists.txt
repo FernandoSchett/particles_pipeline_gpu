@@ -17,9 +17,23 @@ if(P_SFC_BUILD_GPU)
 endif()
 
 if(BUILD_TESTING)
+  add_executable(p_sfc_partition_refinement_tests tests/partition_refinement_tests.cpp)
+  target_link_libraries(p_sfc_partition_refinement_tests PRIVATE MPI::MPI_CXX)
+  foreach(process_count IN ITEMS 1 2 4)
+    add_test(NAME p_sfc_partition_refinement_mpi_${process_count}
+      COMMAND ${MPIEXEC_EXECUTABLE} ${MPIEXEC_NUMPROC_FLAG} ${process_count}
+        $<TARGET_FILE:p_sfc_partition_refinement_tests>)
+    set_tests_properties(p_sfc_partition_refinement_mpi_${process_count} PROPERTIES
+      TIMEOUT 120 PROCESSORS ${process_count} LABELS "correctness;mpi")
+  endforeach()
+  add_executable(p_sfc_cornerstone_nodes_tests tests/cornerstone_nodes_tests.cpp)
+  add_test(NAME p_sfc_cornerstone_nodes COMMAND p_sfc_cornerstone_nodes_tests)
   add_executable(p_sfc_prefix_histogram_tests tests/prefix_histogram_tests.cpp)
   add_test(NAME p_sfc_prefix_histogram COMMAND p_sfc_prefix_histogram_tests)
   if(P_SFC_BUILD_GPU)
+    add_executable(p_sfc_gpu_refinement_tests tests/gpu_refinement_tests.cu)
+    target_link_libraries(p_sfc_gpu_refinement_tests PRIVATE P_SFC::gpu)
+    set_target_properties(p_sfc_gpu_refinement_tests PROPERTIES CUDA_SEPARABLE_COMPILATION ON)
     add_executable(p_sfc_cpu_gpu_validation tests/cpu_gpu_validation.cu)
     target_link_libraries(p_sfc_cpu_gpu_validation PRIVATE P_SFC::cpu P_SFC::gpu)
     set_target_properties(p_sfc_cpu_gpu_validation PROPERTIES CUDA_SEPARABLE_COMPILATION ON)
@@ -44,6 +58,11 @@ if(BUILD_TESTING)
       message(FATAL_ERROR "P_SFC_TEST_GPU requires P_SFC_BUILD_GPU")
     endif()
     foreach(process_count IN ITEMS 1 2 4)
+      add_test(NAME p_sfc_gpu_refinement_mpi_${process_count}
+        COMMAND ${MPIEXEC_EXECUTABLE} ${MPIEXEC_NUMPROC_FLAG} ${process_count}
+          $<TARGET_FILE:p_sfc_gpu_refinement_tests>)
+      set_tests_properties(p_sfc_gpu_refinement_mpi_${process_count} PROPERTIES
+        TIMEOUT 240 PROCESSORS ${process_count} RUN_SERIAL TRUE LABELS "correctness;gpu;mpi")
       add_test(NAME p_sfc_cpu_gpu_prefix_mpi_${process_count}
         COMMAND ${MPIEXEC_EXECUTABLE} ${MPIEXEC_NUMPROC_FLAG} ${process_count}
           $<TARGET_FILE:p_sfc_cpu_gpu_validation> pepc_shape 3 67 strong table

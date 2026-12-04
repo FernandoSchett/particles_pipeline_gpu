@@ -7,6 +7,8 @@ option(P_SFC_COLLECT_METRICS "Collect CPU/GPU tree construction metrics" OFF)
 
 option(P_SFC_ENABLE_VALIDATION "Enable internal tree correctness checks" ON)
 
+option(P_SFC_PARTITION_AWARE "Use Morton ownership for GPU global tree refinement" ON)
+
 option(P_SFC_BUILD_GPU "Build MPI+CUDA executable" ON)
 
 set(CMAKE_CXX_STANDARD 20) # Set CPP version
