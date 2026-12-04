@@ -75,6 +75,12 @@ class ScalingTests(unittest.TestCase):
             write('weak', 100)
             with self.assertRaisesRegex(ValueError, 'N/p constant'):
                 load_runs(root)
+            write('weak', 200)
+            nested = root / 'jobs/cpu_box_weak_np4' / path.relative_to(root)
+            nested.parent.mkdir(parents=True)
+            path.rename(nested)
+            self.assertEqual(len(load_runs(root)), 1)
+
 
 
 if __name__ == '__main__':

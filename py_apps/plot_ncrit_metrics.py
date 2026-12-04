@@ -28,7 +28,7 @@ def load_samples(directory):
         raise ValueError('Expected a profiling campaign with campaign_mode.txt provenance.')
     samples = defaultdict(list)
     seen = set()
-    files = sorted(directory.glob('*/*/ncrit*/tree_metrics_*_rank0.csv'))
+    files = sorted(directory.glob('**/ncrit*/tree_metrics_*_rank0.csv'))
     if not files:
         raise ValueError(f'No metrics found in {directory}. Pass one run directory (run_XXXXXX).')
     for path in files:

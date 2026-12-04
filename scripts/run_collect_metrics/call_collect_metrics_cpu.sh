@@ -3,6 +3,7 @@ set -euo pipefail
 METRICS_DIR="$(cd "$(dirname "$0")" && pwd)"
 PROJECT_ROOT="$(cd "$METRICS_DIR/../.." && pwd)"
 export P_SFC_RUN_MODE=profiling
+export NP_LIST="${CPU_NP_LIST:-${NP_LIST:-4 8 16 32}}"
 source "$PROJECT_ROOT/scripts/run_scale/experiment_config.sh"
 check_experiment_build
 
@@ -28,6 +29,10 @@ fi
 mkdir -p "$METRICS_OUTPUT_DIR"
 export METRICS_OUTPUT_DIR="$(cd "$METRICS_OUTPUT_DIR" && pwd)"
 echo "[INFO] CPU metrics: ranks=$MAX_NP nodes=$NODES results=$METRICS_OUTPUT_DIR"
+if [[ "${PARALLEL:-0}" == 1 ]]; then
+    run_parallel_experiments "$METRICS_OUTPUT_DIR" cpu
+    exit
+fi
 salloc \
     --partition="$PARTITION" --account="$ACCOUNT" --time="$TIME" \
     --nodes="$NODES" --ntasks="$MAX_NP" --ntasks-per-node="$TASKS_PER_NODE" \

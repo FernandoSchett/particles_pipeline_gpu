@@ -71,3 +71,7 @@ Iteration rows and individual-rank summaries are not included in these plots.
 The plotter requires `campaign_mode.txt` to identify a profiling run.
 `gen_results.py` rejects all profiling timing rows. Use new output folders for
 each campaign; incompatible modes/builds and existing timing files are refused.
+
+`PARALLEL=1`, `MAX_CONCURRENT_JOBS`, `CPU_NP_LIST` and `GPU_NP_LIST` also apply
+to profiling. Jobs keep separate outputs and snapshot the instrumented binaries.
+See [parallel configuration jobs](../run_scale/README.md#independent-batch-jobs-per-configuration).

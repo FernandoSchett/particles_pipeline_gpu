@@ -17,6 +17,9 @@ class ExperimentScriptsTests(unittest.TestCase):
         for device in ('cpu', 'gpu'):
             (self.root / f'scripts/load_modules_{device}.sh').write_text(':\n')
         (self.root / 'build').mkdir()
+        (self.root / 'build/src').mkdir()
+        for executable in ('p_sfc_exe', 'gpu_mpi_p_sfc_exe'):
+            (self.root / 'build/src' / executable).write_text('mock binary')
         self.cache('OFF')
         self.bin = self.root / 'bin'
         self.bin.mkdir()
@@ -82,3 +85,27 @@ class ExperimentScriptsTests(unittest.TestCase):
         command = (self.root / 'commands').read_text()
         self.assertIn('--ntasks=32', command)
         self.assertIn('--nodes=8', command)
+
+    def test_parallel_jobs_reuse_workers_and_snapshot_build(self):
+        sbatch = self.bin / 'sbatch'
+        sbatch.write_text('#!/bin/bash\nset -e\necho "$*" >> "$MOCK_LOG.batch"\nbash "${@: -1}"\n')
+        sbatch.chmod(0o755)
+        result = self.run_script('run_scale/call_scale_gpu.sh', PARALLEL='1',
+                                 MAX_CONCURRENT_JOBS='2', GPU_NP_LIST='4 8')
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        batches = (self.root / 'commands.batch').read_text().splitlines()
+        self.assertEqual(len(batches), 8)  # 2 modes * 2 ncrit * 2 rank counts
+        self.assertTrue(all('--wait' in line and '--exclusive' in line for line in batches))
+        runs = (self.root / 'commands').read_text().splitlines()
+        self.assertEqual(len(runs), 16)
+        self.assertTrue(all('/results/.build/src/gpu_mpi_p_sfc_exe' in line for line in runs))
+        configs = list((self.root / 'results/jobs').glob('*/gpu/*/config.txt'))
+        self.assertEqual(len(configs), 8)
+
+    def test_failed_parallel_job_propagates(self):
+        sbatch = self.bin / 'sbatch'
+        sbatch.write_text('#!/bin/bash\nexit 9\n')
+        sbatch.chmod(0o755)
+        result = self.run_script('run_scale/call_scale_gpu.sh', PARALLEL='1')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('Some batch jobs failed', result.stderr)

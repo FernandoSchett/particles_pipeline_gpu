@@ -37,7 +37,7 @@ for DIST in "${DIST_VALUES[@]}"; do
                         | tee -a "$P_SFC_OUTPUT_DIR/run_${mode}.log"
                     P_SFC_REPETITION="$iteration" srun --nodes="$nodes" --ntasks="$np" --ntasks-per-node="$tasks_per_node" \
                         --cpus-per-task=1 \
-                        "$PROJECT_ROOT/build/src/p_sfc_exe" \
+                        "$EXPERIMENT_BUILD_DIR/src/p_sfc_exe" \
                         "$DIST" "$POWER" "$SEED" "$mode" table - "$ncrit" "$MAXDEPTH" \
                         2>&1 | tee -a "$P_SFC_OUTPUT_DIR/run_${mode}.log"
                 done

@@ -22,7 +22,7 @@ for DIST in "${DIST_VALUES[@]}"; do
         "$DIST" "$POWER" "$SEED" "$MAXDEPTH" "$REPEATS" "$MAX_NP" "$GPU_PER_NODE" "${SLURM_JOB_ID:-manual}" \
         > "$BASE_OUTPUT/config.txt"
     # Record the compiled backend alongside timings, without changing the CSV schema.
-    partition_aware="$(sed -n 's/^P_SFC_PARTITION_AWARE:BOOL=//p' "$PROJECT_ROOT/build/CMakeCache.txt")"
+    partition_aware="$(sed -n 's/^P_SFC_PARTITION_AWARE:BOOL=//p' "$EXPERIMENT_BUILD_DIR/CMakeCache.txt")"
     printf 'partition_aware=%s\n' "$partition_aware" >> "$BASE_OUTPUT/config.txt"
 
     printf 'execution_mode=%s\nrank_list=%s\nmodes=%s\nncrits=%s\n' \
@@ -40,7 +40,7 @@ for DIST in "${DIST_VALUES[@]}"; do
                         | tee -a "$P_SFC_OUTPUT_DIR/run_${mode}.log"
                     P_SFC_REPETITION="$iteration" srun --nodes="$nodes" --ntasks="$np" --ntasks-per-node="$tasks_per_node" \
                         --gpus-per-task=1 --cpus-per-task=1 \
-                        "$PROJECT_ROOT/build/src/gpu_mpi_p_sfc_exe" \
+                        "$EXPERIMENT_BUILD_DIR/src/gpu_mpi_p_sfc_exe" \
                         "$DIST" "$POWER" "$SEED" "$mode" table - "$ncrit" "$MAXDEPTH" \
                         2>&1 | tee -a "$P_SFC_OUTPUT_DIR/run_${mode}.log"
                 done

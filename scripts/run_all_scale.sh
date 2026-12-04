@@ -18,7 +18,11 @@ mkdir -p "$SCALE_OUTPUT_DIR"
 export SCALE_OUTPUT_DIR="$(cd "$SCALE_OUTPUT_DIR" && pwd)"
 echo "[INFO] Scaling results: $SCALE_OUTPUT_DIR"
 
-bash "$SCALE_DIR/call_scale_cpu.sh"
-bash "$SCALE_DIR/call_scale_gpu.sh"
+if [[ "${PARALLEL:-0}" == 1 ]]; then
+    run_parallel_experiments "$SCALE_OUTPUT_DIR" cpu gpu
+else
+    bash "$SCALE_DIR/call_scale_cpu.sh"
+    bash "$SCALE_DIR/call_scale_gpu.sh"
+fi
 
 "${PYTHON:-python3}" "$PROJECT_ROOT/py_apps/gen_results.py" "$SCALE_OUTPUT_DIR"

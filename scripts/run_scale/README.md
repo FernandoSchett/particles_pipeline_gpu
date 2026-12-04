@@ -283,3 +283,46 @@ not trusted from the environment. Old CSV headers cannot be appended to.
 Generated torus coordinates and radii are unchanged. After generation, both
 implementations use the same analytic enclosing cube for Morton keys, including
 negative coordinates. The recorded box_length is this Morton-domain side.
+
+## Independent batch jobs per configuration
+
+Set `PARALLEL=1` to reuse the runners through `sbatch`, one job for each
+(device, distribution, mode, ncrit, rank count). Each job performs its REPEATS
+launches sequentially. Different configurations can run concurrently on
+exclusive nodes; scheduling and resource availability still apply.
+`MAX_CONCURRENT_JOBS=4` bounds submitted, unfinished jobs for this launcher.
+It limits jobs, not their summed GPU count. Waiting uses a bounded FIFO queue;
+a slow earlier job can temporarily leave some submission slots unused.
+
+Separate device lists override `NP_LIST`:
+
+```bash
+export POWER=6 REPEATS=5 PARALLEL=1 MAX_CONCURRENT_JOBS=4
+export CPU_NP_LIST="4 8 16 32 64 128 256"
+export GPU_NP_LIST="4 8 16 32 64 128"
+bash scripts/run_all_scale.sh
+# After the benchmark launcher finishes:
+bash scripts/run_collect_metrics.sh
+```
+
+These are 256 single-threaded CPU processes and 128 GPUs at the largest points.
+With the default placement, those jobs request two CPU nodes and 32 GPU nodes.
+POWER=6 is a starting size, not a guarantee of capacity: weak/128 uses 128 million
+particles globally and still replicates the GPU tree. Inspect capacity first.
+
+The launchers remain attached until the jobs finish; use a persistent terminal
+session. They generate plots only when every job succeeds. Do not start both
+compilation launchers simultaneously: compilation still uses the shared build/
+directory. Once snapshotted, queued jobs use their own copied executables.
+
+Parallel outputs retain the existing CSV schema and per-configuration layout:
+
+- `.build/`: snapshot of executables and build flags for queued jobs.
+- `jobs/<device>_<distribution>_<mode>_ncrit<N>_np<P>/`: isolated job results.
+- `slurm/`: stdout, stderr and job IDs, one set per configuration.
+- `plots/`: automatic campaign-wide analysis of all successful configurations.
+
+Both Python plotters discover the nested job directories. No shared timing or
+metrics CSV is written by concurrent jobs. `CPU_TIME` and `GPU_TIME` apply to
+one configuration with all its repetitions in parallel mode. `PARALLEL=0`
+preserves the original sequential allocation workflow.

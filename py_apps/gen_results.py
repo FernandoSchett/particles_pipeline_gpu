@@ -32,7 +32,7 @@ def load_runs(directory):
         raise ValueError('Performance plots require a benchmark campaign, never profiling.')
     files = sorted(directory.glob('results_*.csv'))
     if not files:
-        files = sorted(directory.glob('*/*/ncrit*/results_*.csv'))
+        files = sorted(directory.glob('**/ncrit*/results_*.csv'))
     if not files:
         raise ValueError(f'No timing CSVs found in {directory}; pass one run directory.')
     groups = defaultdict(lambda: defaultdict(list))
