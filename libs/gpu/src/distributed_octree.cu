@@ -8,7 +8,7 @@
  * 4. rebalance_decision_kernel(): mark overloaded leaves for subdivision.
  * 5. Thrust exclusive_scan() and rebalance_cornerstone_kernel(): allocate positions and write new boundaries.
  *    Repeat steps 2 through 5 until no leaf can split under the occupancy and depth limits.
- * 6. generate_node_candidates_kernel(): generate leaf and ancestor keys; sort and deduplicate them with Thrust.
+ * 6. generate_nodes_kernel(): map cornerstone boundaries directly to nodes; sort with Thrust.
  * 7. Thrust lower_bound() and connectivity_kernel(): build level boundaries and child links.
  * 8. copy_vector_to_raw(): store the final arrays in the output tree.
  *
@@ -16,6 +16,7 @@
  * and free_distributed_octree_gpu() releases its device storage.
  */
 #include "distributed_octree.hcu"
+#include "cornerstone_nodes.hpp"
 
 #include <algorithm>
 #include <climits>
@@ -33,12 +34,10 @@
 #include <thrust/reduce.h>
 #include <thrust/scan.h>
 #include <thrust/sort.h>
-#include <thrust/unique.h>
 
 namespace
 {
 constexpr int block_size = 256;
-constexpr unsigned long long invalid_key = std::numeric_limits<unsigned long long>::max();
 
 /**
  * @brief Calculate a nonzero CUDA grid size for a work count.
@@ -187,40 +186,20 @@ __global__ void rebalance_cornerstone_kernel(const unsigned long long *old_corne
 }
 
 /**
- * @brief Generate each leaf key and its ancestor keys with a leading level marker.
- * @details Levels below a leaf receive invalid_key. The caller sorts and removes duplicates and invalid entries.
- *
+ * @brief Generate leaves and internal nodes using the Cornerstone analytical mapping.
  * @param cornerstone Device array of leaf_count + 1 boundaries.
  * @param leaf_count Number of leaves.
- * @param candidates Output device array of leaf_count * (max_depth + 1) entries.
+ * @param nodes Output array of leaf_count + (leaf_count - 1)/7 node keys.
  * @param max_depth Morton precision used by the cornerstone intervals.
  */
-__global__ void generate_node_candidates_kernel(const unsigned long long *cornerstone,
-                                                int leaf_count,
-                                                unsigned long long *candidates, int max_depth)
+__global__ void generate_nodes_kernel(const unsigned long long *cornerstone,
+                                      int leaf_count,
+                                      unsigned long long *nodes, int max_depth)
 {
-    const int levels_per_leaf = max_depth + 1;
-    const int candidate_count = leaf_count * levels_per_leaf;
-    for (int candidate = blockIdx.x * blockDim.x + threadIdx.x;
-         candidate < candidate_count;
-         candidate += blockDim.x * gridDim.x)
-    {
-        const int leaf = candidate / levels_per_leaf;
-        const int level = candidate % levels_per_leaf;
-        const unsigned long long range = cornerstone[leaf + 1] - cornerstone[leaf];
-        const int range_log2 = __ffsll(static_cast<long long>(range)) - 1;
-        const int leaf_level = max_depth - range_log2 / 3;
-
-        if (level > leaf_level)
-        {
-            candidates[candidate] = invalid_key;
-            continue;
-        }
-
-        const int shift = 3 * (max_depth - level);
-        const unsigned long long prefix = cornerstone[leaf] >> shift;
-        candidates[candidate] = (1ull << (3 * level)) | prefix;
-    }
+    for (int leaf = blockIdx.x * blockDim.x + threadIdx.x;
+         leaf < leaf_count;
+         leaf += blockDim.x * gridDim.x)
+        cornerstone::write_nodes(cornerstone, leaf, leaf_count, max_depth, nodes);
 }
 
 /**
@@ -505,11 +484,12 @@ int build_global_distributed_octree_gpu(DistributedGpuOctree &tree,
     }
 
     const int leaf_count = static_cast<int>(cornerstone.size()) - 1;
-    if (leaf_count > INT_MAX / (max_depth + 1))
+    const int internal_count = (leaf_count - 1) / 7;
+    if (leaf_count > INT_MAX - internal_count)
         return 3;
-    const int candidate_count = leaf_count * (max_depth + 1);
-    thrust::device_vector<unsigned long long> node_keys(candidate_count);
-    generate_node_candidates_kernel<<<grid_size(candidate_count), block_size, 0, stream>>>(
+    const int node_count = leaf_count + internal_count;
+    thrust::device_vector<unsigned long long> node_keys(node_count);
+    generate_nodes_kernel<<<grid_size(leaf_count), block_size, 0, stream>>>(
         thrust::raw_pointer_cast(cornerstone.data()), leaf_count,
         thrust::raw_pointer_cast(node_keys.data()), max_depth);
     int status = check_cuda(cudaGetLastError(), "node key generation launch");
@@ -517,10 +497,6 @@ int build_global_distributed_octree_gpu(DistributedGpuOctree &tree,
         return status;
 
     thrust::sort(policy, node_keys.begin(), node_keys.end());
-    auto unique_end = thrust::unique(policy, node_keys.begin(), node_keys.end());
-    auto valid_end = thrust::lower_bound(policy, node_keys.begin(), unique_end, invalid_key);
-    node_keys.resize(static_cast<std::size_t>(valid_end - node_keys.begin()));
-    const int node_count = static_cast<int>(node_keys.size());
 
     std::vector<unsigned long long> level_markers(max_depth + 1);
     for (int level = 0; level <= max_depth; ++level)
