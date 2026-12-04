@@ -8,6 +8,7 @@
 #include <cmath>
 #include <vector>
 #include <array>
+#include <mpi.h>
 
 #include "particle_types.hpp"
 
@@ -26,6 +27,15 @@ void print_particles(t_particle *particle_array, int size, int rank);
 void print_pepc_particles(t_pepc_particle *particle_array, int size, int rank);
 
 void setup_particles_box_length(ExecConfig &cfg);
+
+/** @brief Fit the Morton cube to the analytic torus bounds after coordinate generation. */
+void setup_generated_morton_domain(ExecConfig &cfg);
+
+/** @brief Collect component-wise maximum elapsed times on rank zero, outside timed regions. */
+void reduce_execution_times(exec_times &times, MPI_Comm comm);
+
+/** @brief Execution provenance derived from compilation, not from environment labels. */
+const char *execution_mode();
 
 /** @brief Create the output directory collectively; P_SFC_OUTPUT_DIR overrides the default. */
 void setup_output_directory(ExecConfig &cfg);

@@ -16,13 +16,14 @@ Organization follows the other experiment folders:
 - `run_collect_metrics_cpu.sh` / `run_collect_metrics_gpu.sh`: run experiments,
   reusing the scaling runners so the matrix is defined in one place.
 
-The matrix is identical to scaling: box, triangle, torus; strong/weak; power 8;
-ncrit 1,2,4,8,16,32,64,128,256; five repetitions; CPU/GPU rank sweeps.
+The matrix is selected by the same variables as scaling: default box, strong/weak,
+power 8, ncrit 1, five repetitions and ranks 4/8/16/32. For ncrit sensitivity, use
+`NP_LIST="8" MODES="strong" NCRITS="16 32 64 128 256"`.
 `CPU_MAX_NP`, `GPU_MAX_NP`, `REPEATS`, `SEED`, `MAXDEPTH` and resource settings
 work as documented in [run_scale](../run_scale/README.md).
 
 ```bash
-CPU_MAX_NP=128 GPU_MAX_NP=4 REPEATS=3 bash scripts/run_collect_metrics.sh
+NP_LIST="8" MODES="strong" NCRITS="16 32 64 128 256" bash scripts/run_collect_metrics.sh
 ```
 
 Output: `results/metrics/run_XXXXXX/{cpu,gpu}/<distribution_parameters>/ncrit<N>/`.
@@ -40,8 +41,10 @@ After both allocations finish successfully, `run_collect_metrics.sh` calls
 Matplotlib from `requirements.txt`. PNG figures and `ncrit_summary.csv` are
 saved under `<METRICS_OUTPUT_DIR>/plots/`.
 
-Each figure holds six panels versus ncrit: construction time, logical node
-count M, leaf count L, refinement K, final tree storage and MPI time. CPU/GPU
+Each figure holds five diagnostic panels versus ncrit: logical node count M,
+leaf count L, refinement K, final tree storage and instrumented MPI time.
+T_tree remains in the raw metrics CSV for diagnostics but is not plotted or
+included in ncrit_summary.csv. Measure performance in a separate benchmark campaign. CPU/GPU
 curves share a figure only for the same distribution, scaling mode, power,
 seed, maxdepth and MPI rank count. Configurations available on just one device
 still produce a figure with that device's curve.
@@ -64,3 +67,7 @@ python3 py_apps/plot_ncrit_metrics.py results/metrics/run_XXXXXX
 The plotter only uses available samples. It does not assume all nine ncrit
 values or all repetitions completed. Inspect `ncrit_summary.csv` for coverage.
 Iteration rows and individual-rank summaries are not included in these plots.
+
+The plotter requires `campaign_mode.txt` to identify a profiling run.
+`gen_results.py` rejects all profiling timing rows. Use new output folders for
+each campaign; incompatible modes/builds and existing timing files are refused.

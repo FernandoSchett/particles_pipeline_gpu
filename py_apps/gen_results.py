@@ -16,7 +16,7 @@ STAGES = {
     'gen_time': 'Morton keys',
     'splitters_time': 'Sort + splitters',
     'dist_time': 'MPI redistribution',
-    'balance_time': 'Load balancing (sort + splitters + redistribution)',
+    'balance_time': 'Load balancing (sum of phase maxima)',
     'tree_time': 'Tree construction',
     'total_time': 'Total measured pipeline',
 }
@@ -27,6 +27,9 @@ COLORS = {'cpu': 'tab:blue', 'gpu': 'tab:orange'}
 
 def load_runs(directory):
     """Keep distributions, seeds, depths, ncrit values and devices separate."""
+    marker = directory / 'campaign_mode.txt'
+    if marker.exists() and marker.read_text().strip() != 'benchmark':
+        raise ValueError('Performance plots require a benchmark campaign, never profiling.')
     files = sorted(directory.glob('results_*.csv'))
     if not files:
         files = sorted(directory.glob('*/*/ncrit*/results_*.csv'))
@@ -49,6 +52,8 @@ def load_runs(directory):
                 try:
                     if None in row or None in row.values():
                         raise ValueError('malformed CSV row')
+                    if row.get('execution_mode') != 'benchmark' or row.get('timing_scope') != 'rank_max':
+                        raise ValueError('Requires uninstrumented benchmark rows with rank_max timing; legacy/profiling data rejected')
                     device, mode = row['device'], row['mode']
                     power, seed, ranks, particles = (int(row[k]) for k in
                         ('power', 'seed', 'num_procs', 'total_particles'))
@@ -64,8 +69,6 @@ def load_runs(directory):
                         raise ValueError('invalid elapsed time')
                     # Sum per repetition: this preserves covariance between phases.
                     times['balance_time'] = times['splitters_time'] + times['dist_time']
-                    if sum(times[s] for s in COMPONENTS) > times['total_time'] * (1 + 1e-5):
-                        raise ValueError('stage times exceed total_time beyond CSV rounding tolerance')
                     config = (distribution, mode, power, seed, depth, ncrit)
                     groups[config][device, ranks].append((particles, times))
                 except (KeyError, ValueError) as error:
@@ -174,24 +177,23 @@ def plot_config(config, runs, summary, output):
         figure.savefig(output / f'{kind}.png', dpi=150)
         plt.close(figure)
 
-    # Fractions of total measured time reveal bottlenecks without double-counting balance_time.
+    # Phase maxima can belong to different ranks; their sum is not the total wall time.
     figure, axes = plt.subplots(1, len(devices), figsize=(8 * len(devices), 5), squeeze=False)
     for axis, device in zip(axes.flat, devices):
         ps = sorted(p for d, p in runs if d == device)
         bottom = [0.] * len(ps)
-        for stage, label in [*( (s, STAGES[s]) for s in COMPONENTS), ('other', 'Between-stage overhead')]:
+        for stage, label in ((s, STAGES[s]) for s in COMPONENTS):
             heights = []
             for p in ps:
-                total = summary[device, p, 'total_time']['mean']
                 measured = sum(summary[device, p, s]['mean'] for s in COMPONENTS)
-                value = max(0, total - measured) if stage == 'other' else summary[device, p, stage]['mean']
-                heights.append(100 * value / max(total, measured))
+                value = summary[device, p, stage]['mean']
+                heights.append(100 * value / measured if measured else 0)
             axis.bar(range(len(ps)), heights, bottom=bottom, label=label)
             bottom = [a + b for a, b in zip(bottom, heights)]
         axis.set_xticks(range(len(ps)), [str(p) for p in ps])
         axis.set_ylim(0, 100)
         axis.set_xlabel(xlabel, fontsize=8)
-        axis.set_ylabel('Share of mean total time (%)')
+        axis.set_ylabel('Share of summed phase maxima (%)')
         axis.set_title(device.upper())
         axis.legend(fontsize=8)
     figure.suptitle(title)

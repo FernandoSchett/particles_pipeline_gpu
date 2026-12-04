@@ -1,4 +1,6 @@
 #include "distributed_octree.hcu"
+#include "particles_gpu.hcu"
+#include "utils.hpp"
 #include "partition_refinement_reference.hpp"
 #include <iostream>
 using namespace refinement_test;
@@ -26,6 +28,26 @@ int main(int argc, char **argv)
         cuda_check(cudaSetDevice(local_rank % devices));
         cudaStream_t stream;
         cuda_check(cudaStreamCreate(&stream));
+        // Validate the native GPU torus generator against the corrected Morton domain.
+        for (int power : {0, 3, 8}) {
+            ExecConfig cfg{};
+            cfg.dist_type = DIST_TORUS;
+            cfg.box_length = std::pow(10.0, power);
+            cfg.major_r = static_cast<int>(0.4 * cfg.box_length);
+            cfg.minor_r = static_cast<int>(0.2 * cfg.box_length);
+            t_particle *generated = nullptr;
+            cuda_check(cudaMalloc(&generated, 1024 * sizeof(t_particle)));
+            torus_distribution_kernel<<<4, 256, 0, stream>>>(generated, 1024,
+                cfg.major_r, cfg.minor_r, cfg.box_length, 67 + rank);
+            cuda_check(cudaStreamSynchronize(stream));
+            setup_generated_morton_domain(cfg);
+            for (const auto &particle : host(generated, 1024))
+                for (int axis = 0; axis < 3; ++axis)
+                    require(particle.coord[axis] >= cfg.box_origin[axis] &&
+                            particle.coord[axis] - cfg.box_origin[axis] < cfg.box_length,
+                            "Native GPU torus exceeds Morton domain");
+            cuda_check(cudaFree(generated));
+        }
         for (int depth : {1, 3, 20}) for (int ncrit : {1, 4, 64})
         for (bool last_rank_only : {false, true}) for (auto keys : cases(depth)) {
             std::sort(keys.begin(), keys.end());

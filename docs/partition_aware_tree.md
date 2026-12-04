@@ -42,17 +42,12 @@ CMake option `P_SFC_PARTITION_AWARE` defaults to `ON`. Both implementations rema
 compiled; the option selects the production default. The GPU API also accepts an
 explicit final boolean so tests can compare both within one executable.
 
-```bash
-bash scripts/run_all_scale.sh -DP_SFC_PARTITION_AWARE=ON
-bash scripts/run_all_scale.sh -DP_SFC_PARTITION_AWARE=OFF
-```
+The paper experiment launchers enforce partition-aware ON and do not run a
+performance comparison with dense refinement. The dense algorithm is retained
+for the explicit API comparisons in correctness tests. The compiled choice is
+recorded in GPU logs and configuration files.
 
-Each invocation creates a separate results folder by default. Use the same
-matrix, seed and repetition count. Do not append both methods into one timing
-CSV: the existing timing schema has no method column. The GPU log prints the
-method before timing, and `config.txt` records the build option.
-
-For instrumentation, the same option is accepted by `run_collect_metrics.sh`.
+For instrumentation, use `run_collect_metrics.sh` (also partition-aware ON).
 With `P_SFC_COLLECT_METRICS=ON`, an additional
 `tree_refinement_gpu_rank<R>.csv` records:
 

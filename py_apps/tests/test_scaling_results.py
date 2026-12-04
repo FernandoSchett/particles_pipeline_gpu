@@ -40,21 +40,31 @@ class ScalingTests(unittest.TestCase):
             path = root / 'cpu/box_pp8_seed67_depth15/ncrit1/results_strong.csv'
             path.parent.mkdir(parents=True)
             fields = ['device', 'mode', 'power', 'seed', 'num_procs', 'total_particles',
-                      'gen_time', 'splitters_time', 'dist_time', 'tree_time', 'total_time']
+                      'gen_time', 'splitters_time', 'dist_time', 'tree_time', 'total_time', 'execution_mode', 'timing_scope']
             def write(mode, count):
                 with path.open('w', newline='') as stream:
                     writer = csv.writer(stream)
                     writer.writerow(fields)
                     writer.writerows([
-                        ['cpu', mode, 8, 67, 2, 100, 1, 2, 4, 1, 9],
-                        ['cpu', mode, 8, 67, 2, 100, 1, 4, 2, 1, 9],
-                        ['cpu', mode, 8, 67, 4, count, 1, 1, 2, 1, 6]])
+                        ['cpu', mode, 8, 67, 2, 100, 1, 2, 4, 1, 9, 'benchmark', 'rank_max'],
+                        ['cpu', mode, 8, 67, 2, 100, 1, 4, 2, 1, 9, 'benchmark', 'rank_max'],
+                        ['cpu', mode, 8, 67, 4, count, 1, 1, 2, 1, 6, 'benchmark', 'rank_max']])
             write('strong', 100)
             groups = load_runs(root)
             config = ('box', 'strong', 8, 67, 15, 1)
             result = summarize(groups[config], 'strong')
             self.assertEqual(result['cpu', 2, 'balance_time']['std'], 0)
             self.assertEqual(result['cpu', 2, 'balance_time']['mean'], 6)
+            # Independent rank maxima may sum to more than the measured total.
+            content = path.read_text()
+            path.write_text(content.replace(',9,benchmark', ',7,benchmark'))
+            self.assertEqual(len(load_runs(root)), 1)
+            path.write_text(content.replace('benchmark', 'profiling'))
+            with self.assertRaisesRegex(ValueError, 'uninstrumented'):
+                load_runs(root)
+            path.write_text(content.replace('rank_max', 'rank_zero'))
+            with self.assertRaisesRegex(ValueError, 'rank_max'):
+                load_runs(root)
             write('strong', 200)
             with self.assertRaisesRegex(ValueError, 'N constant'):
                 load_runs(root)

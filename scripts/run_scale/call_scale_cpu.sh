@@ -2,11 +2,17 @@
 set -euo pipefail
 SCALE_DIR="$(cd "$(dirname "$0")" && pwd)"
 PROJECT_ROOT="$(cd "$SCALE_DIR/../.." && pwd)"
+export P_SFC_RUN_MODE=benchmark
+source "$PROJECT_ROOT/scripts/run_scale/experiment_config.sh"
+check_experiment_build
 
 PARTITION="${CPU_PARTITION:-dc-cpu}"
 ACCOUNT="${ACCOUNT:-pepcexa}"
 TIME="${CPU_TIME:-05:00:00}"
-MAX_NP="${CPU_MAX_NP:-256}"
+MAX_NP="$EXPERIMENT_MAX_NP"
+if [[ -n "${CPU_MAX_NP:-}" ]]; then
+    [[ "$CPU_MAX_NP" =~ ^[1-9][0-9]*$ ]] && ((CPU_MAX_NP >= MAX_NP)) || fail_experiment "CPU_MAX_NP is smaller than NP_LIST"
+fi
 CPU_PER_NODE="${CPU_PER_NODE:-128}"
 [[ "$MAX_NP" =~ ^[1-9][0-9]*$ && "$CPU_PER_NODE" =~ ^[1-9][0-9]*$ ]] || {
     echo "Invalid rank count or ranks per node" >&2; exit 1;

@@ -118,15 +118,14 @@ void record_execution_times(
     double tree_start,
     double tree_end)
 {
-    if (cfg.rank != 0)
-        return;
-
     times.alloc_time = allocation_end - allocation_start;
     times.gen_time = generation_end - generation_start;
     times.splitters_time = splitters_end - generation_end;
     times.dist_time = distribution_end - splitters_end;
     times.tree_time = tree_end - tree_start;
     times.total_time = tree_end - generation_start;
+    reduce_execution_times(times, MPI_COMM_WORLD);
+    if (cfg.rank != 0) return;
 
     const char *mode = cfg.exp_type == WEAK_SCALING ? "weak" : "strong";
     const std::string output = (std::string(cfg.output_dir) + "/results_") + mode + ".csv";
@@ -166,6 +165,7 @@ int main(int argc, char **argv)
     const int input_status = generate_particle_coordinates(cfg, &particles);
     if (input_status != 0)
         MPI_Abort(MPI_COMM_WORLD, input_status);
+    setup_generated_morton_domain(cfg);
 
     MPI_Barrier(MPI_COMM_WORLD);
     const double generation_start = MPI_Wtime();

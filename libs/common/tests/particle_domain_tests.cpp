@@ -1,4 +1,5 @@
 #include "particle_domain.hpp"
+#include "utils.hpp"
 #include "file_handling.hpp"
 #include <cmath>
 #include <cstdio>
@@ -13,6 +14,36 @@ int main(int argc, char **argv)
     ExecConfig cfg{};
     int failures = 0;
     auto check = [&](bool valid) { failures += !valid; };
+
+    int ranks;
+    MPI_Comm_size(MPI_COMM_WORLD, &ranks);
+    exec_times times{double(rank), double(ranks - rank), 2.0 * rank,
+                     3.0 * (ranks - rank), 4.0 * rank, 100.0 + rank};
+    reduce_execution_times(times, MPI_COMM_WORLD);
+    if (rank == 0) {
+        check(times.alloc_time == ranks - 1 && times.gen_time == ranks);
+        check(times.splitters_time == 2 * (ranks - 1) && times.dist_time == 3 * ranks);
+        check(times.tree_time == 4 * (ranks - 1) && times.total_time == 100 + ranks - 1);
+    }
+    // Analytic extrema of the original torus: preserve geometry, expand Morton domain.
+    for (int power : {0, 3, 8}) {
+        cfg.dist_type = DIST_TORUS;
+        cfg.box_length = std::pow(10.0, power);
+        cfg.major_r = static_cast<int>(0.4 * cfg.box_length);
+        cfg.minor_r = static_cast<int>(0.2 * cfg.box_length);
+        for (double &origin : cfg.box_origin) origin = 0;
+        const double center = cfg.box_length / 2;
+        setup_generated_morton_domain(cfg);
+        for (int theta = 0; theta < 24; ++theta)
+            for (int phi = 0; phi < 24; ++phi) {
+                const double t = theta * std::acos(-1.0) / 12, f = phi * std::acos(-1.0) / 12;
+                const double xyz[] = {center + (cfg.major_r + cfg.minor_r * std::cos(f)) * std::cos(t),
+                                      center + (cfg.major_r + cfg.minor_r * std::cos(f)) * std::sin(t),
+                                      center + cfg.minor_r * std::sin(f)};
+                for (int axis = 0; axis < 3; ++axis)
+                    check(xyz[axis] >= cfg.box_origin[axis] && xyz[axis] - cfg.box_origin[axis] < cfg.box_length);
+            }
+    }
 
     // Rank zero owns both extrema; every other rank is empty.
     t_particle sample[2]{};

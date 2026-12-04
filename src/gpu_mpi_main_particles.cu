@@ -85,6 +85,7 @@ int main(int argc, char **argv)
         break;
     }
 
+    setup_generated_morton_domain(cfg);
     capacity = cfg.length_per_rank;
     grid = std::max(1, static_cast<int>((static_cast<int64_t>(cfg.length_per_rank) + block - 1) / block));
     if (grid > maxBlocks)
@@ -175,13 +176,14 @@ int main(int argc, char **argv)
         }
     }
 
+    times.gen_time = t1 - t0;
+    times.splitters_time = t2 - t1;
+    times.dist_time = t3 - t2;
+    times.tree_time = tree_end - tree_start;
+    times.total_time = tree_end - t0;
+    reduce_execution_times(times, MPI_COMM_WORLD);
     if (cfg.rank == 0)
     {
-        times.gen_time = t1 - t0;
-        times.splitters_time = t2 - t1;
-        times.dist_time = t3 - t2;
-        times.tree_time = tree_end - tree_start;
-        times.total_time = tree_end - t0;
 
         const char *mode_str = (cfg.exp_type == WEAK_SCALING) ? "weak" : "strong";
         std::string out = (std::string(cfg.output_dir) + "/results_") + mode_str + ".csv";

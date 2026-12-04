@@ -1,3 +1,4 @@
+#include <fstream>
 #include "utils.hpp"
 #include <cerrno>
 #include <climits>
@@ -115,12 +116,53 @@ void setup_particles_box_length(ExecConfig &cfg)
     }
 }
 
+void setup_generated_morton_domain(ExecConfig &cfg)
+{
+    if (cfg.dist_type != DIST_TORUS) return;
+    const double center = cfg.box_length * 0.5;
+    const double extent = static_cast<double>(cfg.major_r) + cfg.minor_r;
+    if (extent <= 0) return;
+    const double lower = std::nextafter(center - extent, -std::numeric_limits<double>::infinity());
+    const double upper = std::nextafter(center + extent, std::numeric_limits<double>::infinity());
+    for (double &origin : cfg.box_origin) origin = lower;
+    cfg.box_length = std::nextafter(upper - lower, std::numeric_limits<double>::infinity());
+}
+
+void reduce_execution_times(exec_times &times, MPI_Comm comm)
+{
+    const double local[] = {times.alloc_time, times.gen_time, times.splitters_time,
+                            times.dist_time, times.tree_time, times.total_time};
+    double maximum[6]{};
+    MPI_Reduce(local, maximum, 6, MPI_DOUBLE, MPI_MAX, 0, comm);
+    int rank;
+    MPI_Comm_rank(comm, &rank);
+    if (rank == 0)
+        times = {maximum[0], maximum[1], maximum[2], maximum[3], maximum[4], maximum[5]};
+}
+
+const char *execution_mode()
+{
+#if defined(P_SFC_VALIDATION_BUILD) || defined(ENABLE_DEBUG_LOG) || !defined(NDEBUG)
+    return "validation";
+#elif defined(P_SFC_COLLECT_METRICS)
+    return "profiling";
+#else
+    return "benchmark";
+#endif
+}
+
 void setup_output_directory(ExecConfig &cfg)
 {
     if (const char *directory = std::getenv("P_SFC_OUTPUT_DIR"))
         if (*directory)
             cfg.output_dir = directory;
     int failed = 0;
+    if (const char *expected = std::getenv("P_SFC_RUN_MODE"))
+        if (std::strcmp(expected, execution_mode()) != 0)
+        {
+            std::fprintf(stderr, "Requested %s run, but binary is %s. Rebuild before running.\n", expected, execution_mode());
+            MPI_Abort(MPI_COMM_WORLD, 1);
+        }
     if (cfg.rank == 0)
     {
         std::error_code error;
@@ -129,6 +171,21 @@ void setup_output_directory(ExecConfig &cfg)
         if (failed)
             std::fprintf(stderr, "Cannot create output directory %s: %s\n",
                          cfg.output_dir, error.message().c_str());
+        if (!failed)
+        {
+            const std::string marker = std::string(cfg.output_dir) + "/execution_mode.txt";
+            std::ifstream previous(marker);
+            std::string mode;
+            if (previous) {
+                std::getline(previous, mode);
+                failed = mode != execution_mode();
+            } else {
+                std::ofstream output(marker);
+                output << execution_mode() << '\n';
+                failed = !output.good();
+            }
+            if (failed) std::fprintf(stderr, "Output directory has incompatible execution provenance: %s\n", cfg.output_dir);
+        }
     }
     MPI_Bcast(&failed, 1, MPI_INT, 0, MPI_COMM_WORLD);
     if (failed)
@@ -137,6 +194,9 @@ void setup_output_directory(ExecConfig &cfg)
 
 void log_results(const ExecConfig &cfg, const exec_times &times, const char *results_path)
 {
+    const char *header = "datetime,power,total_particles,length_per_rank,num_procs,box_length,RAM_GB,alloc_time,gen_time,splitters_time,dist_time,tree_time,total_time,device,seed,mode,execution_mode,timing_scope,repetition\n";
+    const char *repetition = std::getenv("P_SFC_REPETITION");
+    const int repetition_id = repetition ? std::atoi(repetition) : 0;
     const time_t now = std::time(nullptr);
     std::tm local_time{};
     char timestamp[64];
@@ -150,11 +210,11 @@ void log_results(const ExecConfig &cfg, const exec_times &times, const char *res
     const char *mode = cfg.exp_type == WEAK_SCALING ? "weak" : "strong";
     char row[1024];
     const int length = std::snprintf(row, sizeof(row),
-        "%s,%d,%lld,%d,%d,%.17g,%.9g,%.9g,%.9g,%.9g,%.9g,%.9g,%.9g,%s,%d,%s\n",
+        "%s,%d,%lld,%d,%d,%.17g,%.9g,%.9g,%.9g,%.9g,%.9g,%.9g,%.9g,%s,%d,%s,%s,rank_max,%d\n",
         timestamp, cfg.power, cfg.total_particles, cfg.length_per_rank, cfg.nprocs,
         cfg.box_length, cfg.ram_gb, times.alloc_time, times.gen_time,
         times.splitters_time, times.dist_time, times.tree_time, times.total_time,
-        cfg.device, cfg.seed, mode);
+        cfg.device, cfg.seed, mode, execution_mode(), repetition_id);
     if (length < 0 || static_cast<std::size_t>(length) >= sizeof(row))
     {
         std::fprintf(stderr, "Results CSV row exceeds buffer size.\n");
@@ -162,7 +222,7 @@ void log_results(const ExecConfig &cfg, const exec_times &times, const char *res
     }
     std::fputs(row, stdout);
 
-    FILE *file = std::fopen(results_path, "a");
+    FILE *file = std::fopen(results_path, "a+");
     if (!file)
     {
         std::perror(results_path);
@@ -177,8 +237,19 @@ void log_results(const ExecConfig &cfg, const exec_times &times, const char *res
     }
     struct stat info{};
     bool failed = fstat(fileno(file), &info) != 0;
+    if (!failed && info.st_size > 0) {
+        char existing[1024];
+        std::rewind(file);
+        if (!std::fgets(existing, sizeof(existing), file) || std::strcmp(existing, header) != 0) {
+            std::fprintf(stderr, "Incompatible results CSV schema: use a new output directory.\n");
+            std::fclose(file);
+            MPI_Abort(MPI_COMM_WORLD, 1);
+            return;
+        }
+        std::fseek(file, 0, SEEK_END);
+    }
     if (!failed && info.st_size == 0)
-        failed = std::fputs("datetime,power,total_particles,length_per_rank,num_procs,box_length,RAM_GB,alloc_time,gen_time,splitters_time,dist_time,tree_time,total_time,device,seed,mode\n", file) == EOF;
+        failed = std::fputs(header, file) == EOF;
     if (!failed)
         failed = std::fputs(row, file) == EOF;
     if (std::fflush(file) != 0)

@@ -4,8 +4,11 @@ SCRIPTS_DIR="$(cd "$(dirname "$0")" && pwd)"
 PROJECT_ROOT="$(dirname "$SCRIPTS_DIR")"
 METRICS_DIR="$SCRIPTS_DIR/run_collect_metrics"
 
+export P_SFC_RUN_MODE=profiling
+source "$PROJECT_ROOT/scripts/run_scale/experiment_config.sh"
+
 source "$SCRIPTS_DIR/load_modules_gpu.sh"
-sh "$SCRIPTS_DIR/compile.sh" "$@" -DP_SFC_ENABLE_VALIDATION=OFF -DBUILD_TESTING=OFF -DP_SFC_COLLECT_METRICS=ON
+sh "$SCRIPTS_DIR/compile.sh" "$@" -DP_SFC_ENABLE_VALIDATION=OFF -DBUILD_TESTING=OFF -DP_SFC_COLLECT_METRICS=ON -DCMAKE_BUILD_TYPE=Release -DP_SFC_PARTITION_AWARE=ON
 
 if [[ -z "${METRICS_OUTPUT_DIR:-}" ]]; then
     mkdir -p "$PROJECT_ROOT/results/metrics"

@@ -13,7 +13,6 @@ matplotlib.use('Agg')
 import matplotlib.pyplot as plt
 
 METRICS = {
-    'T_tree': ('Tree construction time (s)', 1),
     'M': ('Global logical nodes M', 1),
     'L': ('Global logical leaves L', 1),
     'K': ('K: CPU levels / GPU refinement rounds', 1),
@@ -24,6 +23,9 @@ METRICS = {
 
 def load_samples(directory):
     """Use global summaries once, never sum replicated GPU or remote CPU nodes."""
+    marker = directory / 'campaign_mode.txt'
+    if not marker.exists() or marker.read_text().strip() != 'profiling':
+        raise ValueError('Expected a profiling campaign with campaign_mode.txt provenance.')
     samples = defaultdict(list)
     seen = set()
     files = sorted(directory.glob('*/*/ncrit*/tree_metrics_*_rank0.csv'))
@@ -104,8 +106,10 @@ def generate(directory, output):
             axis.set_ylabel(label)
             axis.grid(alpha=.25)
             axis.legend()
+        for unused in list(axes.flat)[len(METRICS):]:
+            unused.set_visible(False)
         figure.suptitle(f'{distribution} | {mode} | ranks={ranks} | power={power} | seed={seed} | maxdepth={depth}\n'
-                        'Mean ± sample standard deviation across repetitions (single sample: no error bar)')
+                        'Profiling statistics only — instrumented MPI time is not a benchmark time')
         figure.tight_layout(rect=(0, 0, 1, .94))
         target = output / f'{distribution}_{mode}_pp{power}_seed{seed}_depth{depth}_np{ranks}.png'
         figure.savefig(target, dpi=160)

@@ -25,20 +25,20 @@ bash scripts/run_scale/call_scale_gpu.sh
 | Parameter | Default |
 | --- | --- |
 | Scaling mode | strong, weak |
-| `ncrit` | 1, 2, 4, 8, 16, 32, 64, 128, 256 |
-| CPU MPI ranks | 1, 2, 4, 8, 16, 32, 64, 128, 256 |
-| GPU MPI ranks / GPUs | 1, 2, 4, 8 |
+| `ncrit` | 1 (`NCRITS`) |
+| CPU MPI ranks | 4, 8, 16, 32 (`NP_LIST`) |
+| GPU MPI ranks / GPUs | 4, 8, 16, 32 (`NP_LIST`) |
 | Repetitions | 5 for every combination, same seed |
-| Particle exponent | **8**, fixed |
-| Distribution | box (uniform cube), triangle (wedge with triangular faces parallel to x–z), torus |
+| Particle exponent | **8** (`POWER`) |
+| Distribution | box; `DISTS` also accepts triangle and torus |
 | Seed | 67 |
 | `maxdepth` | 15 |
 | Algorithm | table: redistribution + tree construction |
 | CPU threads per rank | 1 (`OMP_NUM_THREADS=1`) |
 | Placement | up to 128 CPU ranks/node or 4 GPUs/node |
 
-There are **2,430 CPU runs + 1,080 GPU runs = 3,510** by default. No warm-up run is
-discarded. Rank counts double up to the configured maximum. Nodes increase
+There are **40 CPU runs + 40 GPU runs = 80** by default. No warm-up run is
+discarded. Only the rank counts in `NP_LIST` are run. Nodes increase
 when ranks exceed the configured per-node limit; one rank uses one GPU in GPU runs.
 
 **Strong:** 100,000,000 particles globally for every rank count.
@@ -49,8 +49,8 @@ initial distribution is deliberately unbalanced, proportional to rank + 1,
 and particles are then redistributed by Morton key. The domain size stays
 fixed at power 8; increasing the weak-scaling particle count increases density.
 
-Besides mode, ncrit and resource count, distribution, repetition number and the
-resulting weak-scaling total vary automatically. Seed, maxdepth and exponent
+Within the selected matrix, mode, ncrit, resource count, distribution, repetition
+number and the resulting weak-scaling total vary. Seed, maxdepth and exponent
 stay fixed within a run. Generation uses seed + rank, so changing rank count can
 change the exact sample even with a fixed seed.
 
@@ -64,7 +64,7 @@ the scripts stop on the first failed execution instead of hiding failed samples.
 ## Configuration
 
 ```bash
-CPU_MAX_NP=128 GPU_MAX_NP=4 REPEATS=3 SEED=69 MAXDEPTH=15 \
+NP_LIST="4 8" REPEATS=5 SEED=67 MAXDEPTH=15 \
   bash scripts/run_all_scale.sh
 ```
 
@@ -76,8 +76,29 @@ Other environment variables:
   not each individual sample. Adjust for the full sweep and cluster limits.
 - `SCALE_OUTPUT_DIR`: optional destination; defaults to a new unique run folder.
 
-The distribution list, ncrit list and particle exponent are fixed in the runner scripts.
-All three distributions run automatically; `DIST` is no longer an environment override.
+Matrix variables (space-separated lists): `DISTS="box"`, `MODES="strong weak"`,
+`NP_LIST="4 8 16 32"`, `NCRITS="1"`; scalar `POWER=8`, `REPEATS=5`,
+`SEED=67`, `MAXDEPTH=15`. The shared `experiment_config.sh` validates these
+settings; it does not launch jobs. Allocations use the largest selected rank count.
+Optional `CPU_MAX_NP` / `GPU_MAX_NP` act as upper limits: a smaller limit rejects
+an incompatible list instead of silently skipping configurations.
+
+Two independent ncrit campaigns:
+
+```bash
+NP_LIST="8" MODES="strong" NCRITS="16 32 64 128 256" \
+  bash scripts/run_all_scale.sh
+NP_LIST="8" MODES="strong" NCRITS="16 32 64 128 256" \
+  bash scripts/run_collect_metrics.sh
+```
+
+Defaults of power 8 and five separate process launches apply to both commands.
+Use `DISTS="box triangle torus"` to select all geometries.
+
+**Capacity limitation:** weak/32 with ncrit=1 is not established as executable.
+The replicated topology can exceed 32-bit node indices and GPU memory. This
+change does not widen those indices or automatically substitute another ncrit.
+Check capacity before submitting the full matrix.
 
 ## Outputs
 
@@ -101,7 +122,8 @@ Each CSV contains all rank counts and repetitions for one device/distribution/mo
 The directory records ncrit because the current CSV schema has no ncrit column.
 `config.txt` records fixed settings and allocation ID. Logs identify the rank
 count and repetition preceding each executable invocation. Existing output is
-not deleted; an explicitly reused `SCALE_OUTPUT_DIR` appends timings and logs.
+not deleted. Selected timing CSVs must not already exist; use a new campaign
+directory to repeat a sweep and avoid silently pooling repetitions.
 Keep the run folder intact to preserve the parameter context.
 
 ### Scaling plots
@@ -117,15 +139,18 @@ Requires Matplotlib. Output goes to `plots/` inside that run, separated by
 distribution, power, seed, maxdepth, ncrit and scaling mode:
 
 - `times.png`: mean time and sample standard deviation for each stage,
-  alongside ideal scaling curves.
+  alongside ideal scaling curves. All phase durations and total duration are
+  independently reduced with MPI_MAX after timing.
 - `scaling.png`: strong speedup or weak efficiency for each stage.
-- `stage_share.png`: each stage's percentage of total time, showing bottlenecks.
+- `stage_share.png`: each stage's fraction of the sum of phase maxima, showing bottlenecks.
 - `scaling_summary.csv`: sample counts, means, deviations, baselines,
   speedups and efficiencies for all configurations.
 
 Stages are Morton key generation, sorting/splitters, MPI redistribution,
 combined load balancing, tree construction and total measured pipeline.
 The stacked chart excludes combined load balancing to avoid double counting.
+The sum of phase maxima is not necessarily the maximum total duration; no
+between-stage overhead is inferred from their difference.
 Total time excludes allocation, particle generation/input and exports.
 
 Each device uses its own smallest available rank count `p0` as baseline.
@@ -138,8 +163,10 @@ The script checks constant total N for strong scaling and constant N/p for
 weak scaling. CPU ranks and GPU ranks are different resources, not equivalent
 hardware units. Ideal curves are reference targets, not correctness tests.
 
-Legacy flat CSV folders are accepted with `--csv-dir PATH`, but cannot identify
-distribution, ncrit or maxdepth: do not mix those configurations in flat files.
+Flat CSV folders can be selected with `--csv-dir PATH`, but every row must
+contain `execution_mode=benchmark` and `timing_scope=rank_max`. Legacy CSVs,
+profiling rows and validation rows are rejected. Keep the directory structure
+for distribution/ncrit/depth context.
 
 ### Validation overhead
 
@@ -151,7 +178,7 @@ branches. `run_all_tests.sh` compiles with both options `ON`.
 When using `call_scale_cpu.sh` / `call_scale_gpu.sh` directly, first build with:
 
 ```bash
-sh scripts/compile.sh -DP_SFC_ENABLE_VALIDATION=OFF -DBUILD_TESTING=OFF
+sh scripts/compile.sh -DCMAKE_BUILD_TYPE=Release -DP_SFC_ENABLE_VALIDATION=OFF -DBUILD_TESTING=OFF -DP_SFC_COLLECT_METRICS=OFF -DP_SFC_PARTITION_AWARE=ON
 ```
 
 The flag defaults to `ON` for ordinary builds. Switching between tests and
@@ -235,6 +262,24 @@ Use the explicit global summary row when comparing total tree sizes.
 ## GPU refinement backend
 
 `P_SFC_PARTITION_AWARE=ON` (default) uses Morton ownership to reduce only shared
-leaf occupancies and then exchange split IDs. Pass `-DP_SFC_PARTITION_AWARE=OFF`
-to `run_all_scale.sh` for the dense reference, using a separate results directory.
+leaf occupancies and then exchange split IDs. The experiment launchers enforce `P_SFC_PARTITION_AWARE=ON`; the dense
+reference remains available to correctness tests, not these campaigns.
 See [algorithm and validation](../../docs/partition_aware_tree.md).
+
+## Benchmark/profiling provenance
+
+Top-level launchers enforce Release builds, validation/testing OFF and
+partition-aware ON after user CMake arguments. Benchmark forces metrics OFF;
+profiling forces metrics ON. Direct allocation/runner scripts check the cached
+build flags. Each binary also checks `P_SFC_RUN_MODE` against its compiled mode
+before allocation, and refuses incompatible output-directory provenance.
+
+Campaign roots record `campaign_mode.txt`, `build_config.txt`, commit and tracked
+source changes. Timing rows add `execution_mode`, `timing_scope` and `repetition`
+(0 for manual runs without a repetition ID). The mode is derived from the binary,
+not trusted from the environment. Old CSV headers cannot be appended to.
+`P_SFC_REPETITION` identifies each of the separate process launches.
+
+Generated torus coordinates and radii are unchanged. After generation, both
+implementations use the same analytic enclosing cube for Morton keys, including
+negative coordinates. The recorded box_length is this Morton-domain side.

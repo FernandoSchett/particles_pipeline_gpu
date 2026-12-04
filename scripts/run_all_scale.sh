@@ -4,8 +4,11 @@ SCRIPTS_DIR="$(cd "$(dirname "$0")" && pwd)"
 PROJECT_ROOT="$(dirname "$SCRIPTS_DIR")"
 SCALE_DIR="$SCRIPTS_DIR/run_scale"
 
+export P_SFC_RUN_MODE=benchmark
+source "$PROJECT_ROOT/scripts/run_scale/experiment_config.sh"
+
 source "$PROJECT_ROOT/scripts/load_modules_gpu.sh"
-sh "$PROJECT_ROOT/scripts/compile.sh" -DP_SFC_ENABLE_VALIDATION=OFF -DBUILD_TESTING=OFF -DP_SFC_COLLECT_METRICS=OFF "$@"
+sh "$PROJECT_ROOT/scripts/compile.sh" "$@" -DCMAKE_BUILD_TYPE=Release -DP_SFC_ENABLE_VALIDATION=OFF -DBUILD_TESTING=OFF -DP_SFC_COLLECT_METRICS=OFF -DP_SFC_PARTITION_AWARE=ON
 
 if [[ -z "${SCALE_OUTPUT_DIR:-}" ]]; then
     mkdir -p "$PROJECT_ROOT/results/scale"

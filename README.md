@@ -153,8 +153,9 @@ the actual particle count comes from the PEPC file. `CPU_MAX_NP` and `GPU_MAX_NP
 limit both the Slurm reservation and the process counts selected from the test lists.
 
 `visualise.py` also searches both output folders. `gen_results.py` reads timing
-CSVs from `results/debug/` by default; use `--csv-dir PATH` for another folder
-containing both `results_strong.csv` and `results_weak.csv`.
+CSVs only when their rows identify uninstrumented benchmark execution and
+rank-max timing. Use `--csv-dir PATH` for a flat benchmark folder; legacy,
+validation and profiling timing rows are rejected.
 For scaling benchmarks, `run_all_scale.sh` generates stage timing, scaling and
 time-share plots automatically in the run's `plots/` folder. Regenerate them
 with `python3 py_apps/gen_results.py results/scale/run_XXXXXX`;
@@ -180,11 +181,12 @@ the histogram level. See [details and cluster commands](docs/tree_correctness.md
 bash scripts/run_all_scale.sh
 ```
 
-Runs CPU and GPU strong/weak scaling with `ncrit=1,2,4,8,16,32,64,128,256`,
-5 repetitions, and power 8. Strong uses 10^8 total particles; weak uses
-10^8 × MPI ranks. Distributions: box, triangle (wedge parallel to x–z), torus.
-Defaults: seed 67, maxdepth 15, CPU ranks 1..256
-and GPUs 1..8 (powers of two). Results go to a new folder under `results/scale/`.
+Runs CPU and GPU strong/weak scaling with `ncrit=1`, five repetitions and
+power 8. Strong uses 10^8 total particles; weak uses 10^8 × MPI ranks.
+Defaults: box, seed 67, maxdepth 15, and 4/8/16/32 ranks for both devices.
+Use `DISTS`, `MODES`, `NP_LIST`, `NCRITS` and `POWER` to select the matrix.
+Results go to a new folder under `results/scale/`. The weak/32/ncrit=1 point
+requires a capacity review: current replicated tree indices and memory are limiting.
 See [benchmark settings and output layout](scripts/run_scale/README.md).
 
 ### Optional tree metrics
@@ -205,8 +207,8 @@ for the CPU/GPU iteration distinction and memory-estimate limits.
 
 ```bash
 bash scripts/run_all_tests.sh          # Correctness tests
-bash scripts/run_all_scale.sh          # Scaling, metrics OFF by default
-bash scripts/run_collect_metrics.sh   # Same experiment matrix, metrics ON
+bash scripts/run_all_scale.sh          # Benchmark, metrics forced OFF
+bash scripts/run_collect_metrics.sh   # Profiling, metrics forced ON
 ```
 
 Auxiliary scripts live in `scripts/run_tests/`, `scripts/run_scale/` and
@@ -223,7 +225,15 @@ python3 py_apps/plot_ncrit_metrics.py results/metrics/run_XXXXXX
 ```
 
 GPU global-tree refinement now defaults to `P_SFC_PARTITION_AWARE=ON`, reusing
-Morton ownership and reducing only shared leaf counts. The dense reference is
-available with `-DP_SFC_PARTITION_AWARE=OFF`. See
+Morton ownership and reducing only shared leaf counts. Paper experiment scripts enforce partition-aware mode; the dense reference
+remains available in correctness tests. See
 [partition-aware refinement](docs/partition_aware_tree.md) for comparisons,
 communication metrics and validation.
+
+Experiment selection is shared by benchmark and profiling runners:
+`POWER=8`, `REPEATS=5`, `DISTS="box"`, `MODES="strong weak"`,
+`NP_LIST="4 8 16 32"`, `NCRITS="1"`, `MAXDEPTH=15`.
+For ncrit campaigns, set `NP_LIST="8" MODES="strong" NCRITS="16 32 64 128 256"`
+and run `scripts/run_all_scale.sh` and `scripts/run_collect_metrics.sh` separately.
+See [configuration and capacity limits](scripts/run_scale/README.md#configuration)
+before submitting the weak/32/ncrit=1 configuration.

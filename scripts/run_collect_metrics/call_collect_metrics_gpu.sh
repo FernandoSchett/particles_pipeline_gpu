@@ -2,11 +2,17 @@
 set -euo pipefail
 METRICS_DIR="$(cd "$(dirname "$0")" && pwd)"
 PROJECT_ROOT="$(cd "$METRICS_DIR/../.." && pwd)"
+export P_SFC_RUN_MODE=profiling
+source "$PROJECT_ROOT/scripts/run_scale/experiment_config.sh"
+check_experiment_build
 
 PARTITION="${GPU_PARTITION:-dc-gpu}"
 ACCOUNT="${ACCOUNT:-pepcexa}"
 TIME="${GPU_TIME:-05:00:00}"
-MAX_NP="${GPU_MAX_NP:-8}"
+MAX_NP="$EXPERIMENT_MAX_NP"
+if [[ -n "${GPU_MAX_NP:-}" ]]; then
+    [[ "$GPU_MAX_NP" =~ ^[1-9][0-9]*$ ]] && ((GPU_MAX_NP >= MAX_NP)) || fail_experiment "GPU_MAX_NP is smaller than NP_LIST"
+fi
 GPU_PER_NODE="${GPU_PER_NODE:-4}"
 [[ "$MAX_NP" =~ ^[1-9][0-9]*$ && "$GPU_PER_NODE" =~ ^[1-9][0-9]*$ ]] || {
     echo "Invalid rank count or ranks per node" >&2; exit 1;

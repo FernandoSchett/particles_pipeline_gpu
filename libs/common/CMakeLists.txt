@@ -4,6 +4,9 @@ add_library(p_sfc_common STATIC
 )
 
 target_compile_features(p_sfc_common PUBLIC cxx_std_20)
+if(P_SFC_ENABLE_VALIDATION)
+  target_compile_definitions(p_sfc_common PRIVATE P_SFC_VALIDATION_BUILD)
+endif()
 if(P_SFC_COLLECT_METRICS)
   target_sources(p_sfc_common PRIVATE src/tree_metrics.cpp)
   target_compile_definitions(p_sfc_common PUBLIC P_SFC_COLLECT_METRICS)

@@ -97,6 +97,12 @@ int main(int argc, char **argv)
         default: status = box_distribution(&cpu, cfg.length_per_rank, cfg.box_length, cfg.seed + cfg.rank); break;
         }
         require(status == 0, "Host input generation failed.");
+        setup_generated_morton_domain(cfg);
+        for (int i = 0; i < cfg.length_per_rank; ++i)
+            for (int axis = 0; axis < 3; ++axis)
+                require(cpu[i].coord[axis] >= cfg.box_origin[axis] &&
+                        cpu[i].coord[axis] - cfg.box_origin[axis] < cfg.box_length,
+                        "Generated particle lies outside the Morton domain.");
         int cpu_count = cfg.length_per_rank, gpu_count = cpu_count, capacity = cpu_count;
         t_particle *gpu = nullptr;
         cuda_check(cudaMalloc(&gpu, std::max<std::size_t>(1, gpu_count) * sizeof(t_particle)));
