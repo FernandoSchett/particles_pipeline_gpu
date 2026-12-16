@@ -6,6 +6,7 @@
 #include "prefix_histogram.hpp"
 #include <thrust/iterator/transform_iterator.h>
 #include <fstream>
+#include <iomanip>
 #include <tuple>
 #include <numeric>
 #include <stdexcept>
@@ -42,6 +43,22 @@ void same_particles(std::vector<t_particle> cpu, std::vector<t_particle> gpu)
     std::sort(gpu.begin(), gpu.end(), less);
     for (std::size_t i = 0; i < cpu.size(); ++i)
         require(canonical(cpu[i]) == canonical(gpu[i]), "CPU/GPU particles or keys differ on this rank.");
+}
+// Export the actual post-redistribution owner, independent of particle metadata.
+void write_ownership(const ExecConfig &cfg, std::size_t before,
+                     const std::vector<t_particle> &particles)
+{
+    const std::string base = std::string(cfg.output_dir) + "/rank" + std::to_string(cfg.rank);
+    std::ofstream counts(base + "_counts.csv");
+    counts << "rank,before,after\n" << cfg.rank << ',' << before << ',' << particles.size() << '\n';
+    counts.close();
+    require(bool(counts), "Cannot write rank counts.");
+    std::ofstream points(base + "_points.csv");
+    points << "x,y,z\n" << std::setprecision(17);
+    for (const auto &p : particles)
+        points << p.coord[0] << ',' << p.coord[1] << ',' << p.coord[2] << '\n';
+    points.close();
+    require(bool(points), "Cannot write redistributed GPU coordinates.");
 }
 void write_histogram(const std::string &path, const std::vector<unsigned long long> &prefix,
                      const std::vector<unsigned long long> &tree)
@@ -195,6 +212,8 @@ int main(int argc, char **argv)
             std::printf("CPU/GPU same-input redistribution and tree traversal: PASS (ranks=%d, level=%d, particles=%llu)\n",
                         cfg.nprocs, level, total_count);
         }
+        if (std::getenv("P_SFC_EXPORT_OWNERSHIP"))
+            write_ownership(cfg, initial.size(), sorted_gpu);
         free_distributed_octree_gpu(tree, stream);
         cuda_check(cudaFree(gpu));
         cuda_check(cudaStreamDestroy(stream));

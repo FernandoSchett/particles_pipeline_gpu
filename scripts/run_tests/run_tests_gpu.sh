@@ -88,3 +88,17 @@ if [[ "${RUN_EDGE_CASES:-1}" == 1 ]]; then
         --launcher-arg=--gpus-per-task=1 \
         --output-dir "$P_SFC_OUTPUT_DIR/edge_cases"
 fi
+
+# Use the joint host/device validator on synthetic inputs, independently of PEPC dumps.
+if [[ -n "${FIGURE_DIR:-}" ]]; then
+    nodes=$(( (FIGURE_RANKS + GPU_PER_NODE - 1) / GPU_PER_NODE ))
+    tasks_per_node=$(( FIGURE_RANKS < GPU_PER_NODE ? FIGURE_RANKS : GPU_PER_NODE ))
+    for dist in box triangle torus; do
+        mkdir -p "$FIGURE_DIR/$dist"
+        echo "[VALIDATION] $dist ranks=$FIGURE_RANKS power=$FIGURE_POWER seed=67"
+        P_SFC_OUTPUT_DIR="$FIGURE_DIR/$dist" P_SFC_EXPORT_OWNERSHIP=1 \
+            srun --nodes="$nodes" --ntasks="$FIGURE_RANKS" --ntasks-per-node="$tasks_per_node" \
+            --gpus-per-task=1 "$PROJECT_ROOT/build/src/p_sfc_cpu_gpu_validation" \
+            "$dist" "$FIGURE_POWER" 67 strong table - "${NCRIT:-1}" "${MAXDEPTH:-15}"
+    done
+fi

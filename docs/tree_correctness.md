@@ -175,3 +175,26 @@ rank count. It compares the complete output arrays of both algorithms and an
 independent recursive leaf reference on adversarial inputs. Host-only MPI tests
 exercise the sparse communication separately. See
 [partition-aware tree validation](partition_aware_tree.md#validation).
+
+## Validation figures on JURECA
+
+Run `bash scripts/run_all_tests.sh` from the project root. Alongside the PEPC
+tests, the GPU allocation runs the joint CPU/GPU validator on box, triangle
+and torus, using seed 67 and 10,000 particles per geometry in strong mode.
+`FIGURE_POWER` accepts 3, 4 or 5. `FIGURE_RANKS` defaults to `GPU_MAX_NP`
+(8 by default). One rank uses one GPU. The global MPI rank identifies each
+GPU across nodes. The existing PEPC dump setting `PP` is independent.
+
+Each run creates `results/tests/validation/n<R>_pp<P>_<suffix>/` under the
+default test output root. After releasing the GPU allocation, the launcher
+writes `load_balance` and `ownership_{box,triangle,torus}` in PNG and PDF.
+The bars compare actual initial and redistributed counts with the ideal
+mean. The scatter plots include every redistributed particle. The CSV
+`load_balance.csv` contains all bar values. Each geometry directory holds
+per-rank coordinates, counts and the local and global prefix CSVs and PNGs.
+
+The joint validator compares sorted particle data and histogram bins on
+each rank and across ranks. `VALIDATION_DEPTH` defaults to 1 (eight bins).
+Choose a level no deeper than the shallowest occupied leaf. An occupied
+leaf cannot be assigned to finer bins using only its particle count.
+These small runs demonstrate correctness independently of performance runs.

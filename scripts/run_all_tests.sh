@@ -12,7 +12,13 @@ P_SFC_OUTPUT_DIR="$(cd "$P_SFC_OUTPUT_DIR" && pwd)"
 export INPUT_FILE="${INPUT_FILE:-$PROJECT_ROOT/results/particles/mpi/particle_000000000001.mpi}"
 INPUT_FILE="$(realpath "$INPUT_FILE")"
 [[ -r "$INPUT_FILE" ]] || { echo "Cannot read input: $INPUT_FILE" >&2; exit 1; }
-"$PYTHON" -c 'import numpy'
+"$PYTHON" -c 'import numpy, matplotlib'
+export FIGURE_POWER="${FIGURE_POWER:-4}"
+export FIGURE_RANKS="${FIGURE_RANKS:-${GPU_MAX_NP:-8}}"
+[[ "$FIGURE_POWER" =~ ^[3-5]$ ]] || { echo "FIGURE_POWER must be 3, 4 or 5" >&2; exit 1; }
+[[ "$FIGURE_RANKS" =~ ^[1-9][0-9]*$ ]] && ((FIGURE_RANKS <= ${GPU_MAX_NP:-8})) || {
+    echo "FIGURE_RANKS must fit the GPU allocation" >&2; exit 1;
+}
 "$PYTHON" -m unittest discover -s "$PROJECT_ROOT/py_apps/tests" -v
 cd "$PROJECT_ROOT"
 
@@ -22,7 +28,15 @@ sh ./compile.sh -DP_SFC_ENABLE_VALIDATION=ON -DBUILD_TESTING=ON -DP_SFC_COLLECT_
 
 cd "$TEST_DIR"
 bash ./call_tests_cpu.sh
+mkdir -p "$P_SFC_OUTPUT_DIR/validation"
+FIGURE_DIR="$(mktemp -d "$P_SFC_OUTPUT_DIR/validation/n${FIGURE_RANKS}_pp${FIGURE_POWER}_XXXXXX")"
+export FIGURE_DIR
+echo "[INFO] Validation figures: $FIGURE_DIR"
 bash ./call_tests_gpu.sh
+
+# Plot only after the GPU allocation has been released.
+"$PYTHON" "$PROJECT_ROOT/py_apps/plot_gpu_validation.py" "$FIGURE_DIR" \
+    --ranks "$FIGURE_RANKS" --particles "$((10 ** FIGURE_POWER))"
 
 shopt -s nullglob
 par_files=("$P_SFC_OUTPUT_DIR"/particle_file_*.par)
