@@ -74,7 +74,17 @@ int main(int argc, char **argv)
             reference_leaves(keys, 0, 1ull << (3 * depth), ncrit, expected);
             expected.push_back(1ull << (3 * depth));
             require(host(partition.d_cornerstone, partition.leaf_count+1) == expected, "Recursive reference differs");
+            require(partition.d_cornerstone == thrust::raw_pointer_cast(partition.cornerstone_storage.data()) &&
+                    partition.d_node_keys == thrust::raw_pointer_cast(partition.node_key_storage.data()) &&
+                    partition.d_child_offsets == thrust::raw_pointer_cast(partition.child_storage.data()) &&
+                    partition.d_level_offsets == thrust::raw_pointer_cast(partition.level_storage.data()),
+                    "Tree views must alias the owned vectors");
             free_distributed_octree_gpu(dense, stream);
+            free_distributed_octree_gpu(partition, stream);
+            require(!partition.d_cornerstone && !partition.d_node_keys && !partition.d_child_offsets &&
+                    !partition.d_level_offsets && partition.cornerstone_storage.capacity() == 0 &&
+                    partition.node_key_storage.capacity() == 0 && partition.child_storage.capacity() == 0 &&
+                    partition.level_storage.capacity() == 0, "Tree storage not released");
             free_distributed_octree_gpu(partition, stream);
             cuda_check(cudaStreamSynchronize(stream));
             if (device) cuda_check(cudaFree(device));

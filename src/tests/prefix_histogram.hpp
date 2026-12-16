@@ -8,8 +8,9 @@
 #include <vector>
 
 // Host traversal of the actual exported connectivity; no particle keys are used.
+template<class Index>
 inline std::vector<unsigned long long> tree_prefix_histogram(
-    const std::vector<unsigned long long> &keys, const std::vector<int> &children,
+    const std::vector<unsigned long long> &keys, const std::vector<Index> &children,
     const std::vector<unsigned long long> &cornerstone,
     const std::vector<unsigned long long> &leaf_counts, int max_depth, int level)
 {
@@ -20,16 +21,16 @@ inline std::vector<unsigned long long> tree_prefix_histogram(
         throw std::runtime_error("Invalid histogram dimensions (validation level must be 0..6).");
     std::vector<unsigned long long> histogram(1ull << (3 * level), 0);
     std::vector<bool> visited(keys.size(), false), used_leaf(leaf_counts.size(), false);
-    std::function<void(int, int, unsigned long long)> visit =
-        [&](int index, int depth, unsigned long long path) {
-        if (index < 0 || index >= static_cast<int>(keys.size()) || visited[index] ||
+    std::function<void(long long, int, unsigned long long)> visit =
+        [&](long long index, int depth, unsigned long long path) {
+        if (index < 0 || index >= static_cast<long long>(keys.size()) || visited[index] ||
             depth > max_depth || keys[index] != ((1ull << (3 * depth)) | path))
             throw std::runtime_error("Invalid tree connectivity or node key.");
         visited[index] = true;
-        const int first = children[index];
+        const long long first = children[index];
         if (first != 0)
         {
-            if (first < 0 || first > static_cast<int>(keys.size()) - 8 || depth == max_depth)
+            if (first < 0 || first > static_cast<long long>(keys.size()) - 8 || depth == max_depth)
                 throw std::runtime_error("Invalid child offset.");
             for (int octant = 0; octant < 8; ++octant)
                 visit(first + octant, depth + 1, path * 8 + octant);

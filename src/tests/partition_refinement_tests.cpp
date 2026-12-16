@@ -9,6 +9,15 @@ int main(int argc, char **argv)
     MPI_Comm_rank(MPI_COMM_WORLD, &rank);
     MPI_Comm_size(MPI_COMM_WORLD, &ranks);
     try {
+        std::vector<long long> ids, gathered, reference;
+        for (int r = 0; r < ranks; ++r)
+            for (int j = 0; j <= r; ++j) {
+                const auto id = 3200000000LL + r * 100LL + j;
+                reference.push_back(id);
+                if (r == rank) ids.push_back(id);
+            }
+        require(partition_refinement::exchange_splits(ids, gathered, MPI_COMM_WORLD, nullptr, 2) == 0
+                && gathered == reference, "Large split IDs or MPI windows corrupted");
         std::vector<Key> bounds;
         require(!partition_refinement::make_boundaries({1, 4, 4, 7}, 8, bounds), "Split equal keys accepted");
         require(!partition_refinement::make_boundaries({5, 7, 1, 2}, 8, bounds), "Unordered ranks accepted");
@@ -25,7 +34,7 @@ int main(int argc, char **argv)
             std::vector<Key> leaves{0, end};
             for (;;) {
                 const int size = static_cast<int>(leaves.size()) - 1;
-                std::vector<int> crossing;
+                std::vector<long long> crossing;
                 for (Key boundary : bounds) {
                     auto it = std::lower_bound(leaves.begin(), leaves.end(), boundary);
                     crossing.push_back(*it == boundary ? -1 : static_cast<int>(it - leaves.begin()) - 1);
@@ -33,7 +42,7 @@ int main(int argc, char **argv)
                 const auto shared = partition_refinement::shared_leaves(crossing);
                 require(shared.size() <= static_cast<std::size_t>(ranks - 1), "R exceeds P-1");
                 std::vector<Key> dense(size), global(size), counts(shared.size());
-                std::vector<int> local_splits;
+                std::vector<long long> local_splits;
                 for (int i = 0; i < size; ++i) {
                     dense[i] = count(local, leaves[i], leaves[i+1]);
                     if (leaves[i] >= bounds[rank] && leaves[i+1] <= bounds[rank+1]
@@ -46,7 +55,7 @@ int main(int argc, char **argv)
                                                    MPI_UNSIGNED_LONG_LONG, MPI_SUM, MPI_COMM_WORLD);
                 if (rank == 0) for (std::size_t i = 0; i < shared.size(); ++i)
                     if (counts[i] > static_cast<unsigned>(ncrit)) local_splits.push_back(shared[i]);
-                std::vector<int> splits, expected;
+                std::vector<long long> splits, expected;
                 require(partition_refinement::exchange_splits(local_splits, splits, MPI_COMM_WORLD) == 0, "Exchange failed");
                 std::sort(splits.begin(), splits.end());
                 for (int i = 0; i < size; ++i)

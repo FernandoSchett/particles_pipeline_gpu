@@ -2,11 +2,12 @@
 # Shared configuration only: existing benchmark/profiling launchers own execution.
 EXPERIMENT_BUILD_DIR="${EXPERIMENT_BUILD_DIR:-$PROJECT_ROOT/build}"
 export EXPERIMENT_BUILD_DIR
-POWER="${POWER:-8}"
+STRONG_POWER="${STRONG_POWER:-${POWER:-8}}"
+WEAK_POWER="${WEAK_POWER:-${POWER:-7}}"
 REPEATS="${REPEATS:-5}"
 SEED="${SEED:-67}"
 MAXDEPTH="${MAXDEPTH:-15}"
-DISTS="${DISTS:-box}"
+DISTS="${DISTS:-box triangle torus}"
 MODES="${MODES:-strong weak}"
 NP_LIST="${NP_LIST:-4 8 16 32}"
 NCRITS="${NCRITS:-1}"
@@ -18,7 +19,7 @@ read -r -a MODE_VALUES <<< "$MODES"
 read -r -a NP_VALUES <<< "$NP_LIST"
 read -r -a NCRIT_VALUES <<< "$NCRITS"
 fail_experiment() { echo "[ERROR] $*" >&2; exit 1; }
-[[ "$POWER" =~ ^[0-8]$ && "$REPEATS" =~ ^[1-9][0-9]*$ && "$SEED" =~ ^[0-9]+$ ]] || fail_experiment "Invalid POWER (0..8), REPEATS or SEED"
+[[ "$STRONG_POWER" =~ ^[0-8]$ && "$WEAK_POWER" =~ ^[0-8]$ && "$REPEATS" =~ ^[1-9][0-9]*$ && "$SEED" =~ ^[0-9]+$ ]] || fail_experiment "Invalid STRONG_POWER or WEAK_POWER (0..8), REPEATS or SEED"
 [[ "$MAXDEPTH" =~ ^[1-9][0-9]*$ ]] && ((MAXDEPTH <= 20)) || fail_experiment "MAXDEPTH must be 1..20"
 [[ "$P_SFC_RUN_MODE" == benchmark || "$P_SFC_RUN_MODE" == profiling ]] || fail_experiment "Invalid experiment mode"
 for value in "${DIST_VALUES[@]}"; do
@@ -75,7 +76,7 @@ for device in CPU GPU; do
         done
     fi
 done
-export POWER REPEATS SEED MAXDEPTH DISTS MODES NP_LIST NCRITS P_SFC_RUN_MODE
+export STRONG_POWER WEAK_POWER REPEATS SEED MAXDEPTH DISTS MODES NP_LIST NCRITS P_SFC_RUN_MODE
 
 check_experiment_build() {
     local cache="$EXPERIMENT_BUILD_DIR/CMakeCache.txt" expected=OFF

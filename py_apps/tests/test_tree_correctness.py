@@ -146,15 +146,17 @@ class CorrectnessTests(unittest.TestCase):
         particles, tree = gpu_fixture()
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp)/'tree.gtree'
-            def write(counts, keys):
-                data = struct.pack('<8sIIIIQQQ', b'PSFCGTRE', 2, 2, 2, 2, 4, 8, 9)
+            def write(counts, keys, version=3):
+                offset = "q" if version == 3 else "i"
+                data = struct.pack('<8sIIIIQQQ', b'PSFCGTRE', version, 2, 2, 2, 4, 8, 9)
                 for values, code in [(tree['cornerstone'], 'Q'), (counts, 'Q'),
-                                     (keys, 'Q'), (tree['child_offsets'], 'i'),
-                                     ([0, 1, 9, 9], 'i')]:
+                                     (keys, 'Q'), (tree['child_offsets'], offset),
+                                     ([0, 1, 9, 9], offset)]:
                     data += struct.pack('<' + code*len(values), *values)
                 path.write_bytes(data)
-            write(tree['leaf_counts'], tree['node_keys'])
-            check_gpu_particles(validate_gpu(path), particles)
+            for version in (2, 3):
+                write(tree['leaf_counts'], tree['node_keys'], version)
+                check_gpu_particles(validate_gpu(path), particles)
             # Still structurally valid with the same total, but spatially wrong.
             write([1, 1, 0, 0, 0, 0, 0, 2], tree['node_keys'])
             structurally_valid = validate_gpu(path)

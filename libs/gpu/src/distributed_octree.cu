@@ -10,7 +10,7 @@
  *    Repeat steps 2 through 5 until no leaf can split under the occupancy and depth limits.
  * 6. generate_nodes_kernel(): map cornerstone boundaries directly to nodes; sort with Thrust.
  * 7. Thrust lower_bound() and connectivity_kernel(): build level boundaries and child links.
- * 8. copy_vector_to_raw(): store the final arrays in the output tree.
+ * 8. Transfer the four device allocations to the output tree by swapping vector ownership.
  *
  * After construction, write_global_distributed_octree_gpu() can export the tree,
  * and free_distributed_octree_gpu() releases its device storage.
@@ -48,9 +48,22 @@ constexpr int block_size = 256;
  *
  * @param count Number of work items.
  */
-int grid_size(int count)
+int grid_size(long long count)
 {
-    return std::max(1, (count + block_size - 1) / block_size);
+    return static_cast<int>(std::clamp((count + block_size - 1) / block_size, 1LL, 65535LL));
+}
+
+int reduce_histogram(const std::vector<unsigned long long> &local,
+                     std::vector<unsigned long long> &global, MPI_Comm comm)
+{
+    for (std::size_t base = 0; base < local.size(); base += INT_MAX)
+    {
+        const int count = static_cast<int>(std::min<std::size_t>(INT_MAX, local.size() - base));
+        const int status = MPI_Allreduce(local.data() + base, global.data() + base, count,
+                                         MPI_UNSIGNED_LONG_LONG, MPI_SUM, comm);
+        if (status != MPI_SUCCESS) return status;
+    }
+    return MPI_SUCCESS;
 }
 
 /**
@@ -113,10 +126,10 @@ __device__ int lower_bound_particle_key(const t_particle *particles,
 __global__ void cornerstone_histogram_kernel(const t_particle *particles,
                                               int particle_count,
                                               const unsigned long long *cornerstone,
-                                              int leaf_count,
+                                              long long leaf_count,
                                               unsigned long long *counts)
 {
-    for (int leaf = blockIdx.x * blockDim.x + threadIdx.x;
+    for (long long leaf = blockIdx.x * blockDim.x + threadIdx.x;
          leaf < leaf_count;
          leaf += blockDim.x * gridDim.x)
     {
@@ -140,11 +153,11 @@ __global__ void cornerstone_histogram_kernel(const t_particle *particles,
  */
 __global__ void rebalance_decision_kernel(const unsigned long long *cornerstone,
                                           const unsigned long long *global_counts,
-                                          int leaf_count,
+                                          long long leaf_count,
                                           unsigned long long ncrit,
                                           int *decisions)
 {
-    for (int leaf = blockIdx.x * blockDim.x + threadIdx.x;
+    for (long long leaf = blockIdx.x * blockDim.x + threadIdx.x;
          leaf < leaf_count;
          leaf += blockDim.x * gridDim.x)
     {
@@ -165,15 +178,15 @@ __global__ void rebalance_decision_kernel(const unsigned long long *cornerstone,
  */
 __global__ void rebalance_cornerstone_kernel(const unsigned long long *old_cornerstone,
                                              const int *decisions,
-                                             const int *offsets,
-                                             int old_leaf_count,
+                                             const long long *offsets,
+                                             long long old_leaf_count,
                                              unsigned long long *new_cornerstone)
 {
-    for (int leaf = blockIdx.x * blockDim.x + threadIdx.x;
+    for (long long leaf = blockIdx.x * blockDim.x + threadIdx.x;
          leaf < old_leaf_count;
          leaf += blockDim.x * gridDim.x)
     {
-        const int output = offsets[leaf];
+        const long long output = offsets[leaf];
         if (decisions[leaf] == 1)
         {
             new_cornerstone[output] = old_cornerstone[leaf];
@@ -196,10 +209,10 @@ __global__ void rebalance_cornerstone_kernel(const unsigned long long *old_corne
  * @param max_depth Morton precision used by the cornerstone intervals.
  */
 __global__ void generate_nodes_kernel(const unsigned long long *cornerstone,
-                                      int leaf_count,
+                                      long long leaf_count,
                                       unsigned long long *nodes, int max_depth)
 {
-    for (int leaf = blockIdx.x * blockDim.x + threadIdx.x;
+    for (long long leaf = blockIdx.x * blockDim.x + threadIdx.x;
          leaf < leaf_count;
          leaf += blockDim.x * gridDim.x)
         cornerstone::write_nodes(cornerstone, leaf, leaf_count, max_depth, nodes);
@@ -214,16 +227,16 @@ __global__ void generate_nodes_kernel(const unsigned long long *cornerstone,
  * @param last Exclusive upper index.
  * @param key Search threshold.
  */
-__device__ int lower_bound_node_key(const unsigned long long *keys,
-                                    int first,
-                                    int last,
+__device__ long long lower_bound_node_key(const unsigned long long *keys,
+                                    long long first,
+                                    long long last,
                                     unsigned long long key)
 {
-    int length = last - first;
+    long long length = last - first;
     while (length > 0)
     {
-        const int half = length >> 1;
-        const int middle = first + half;
+        const long long half = length >> 1;
+        const long long middle = first + half;
         if (keys[middle] < key)
         {
             first = middle + 1;
@@ -246,11 +259,11 @@ __device__ int lower_bound_node_key(const unsigned long long *keys,
  * @param child_offsets Output device array of absolute first-child indices; zero denotes a leaf.
  */
 __global__ void connectivity_kernel(const unsigned long long *node_keys,
-                                    int node_count,
-                                    const int *level_offsets,
-                                    int *child_offsets, int max_depth)
+                                    long long node_count,
+                                    const long long *level_offsets,
+                                    long long *child_offsets, int max_depth)
 {
-    for (int node = blockIdx.x * blockDim.x + threadIdx.x;
+    for (long long node = blockIdx.x * blockDim.x + threadIdx.x;
          node < node_count;
          node += blockDim.x * gridDim.x)
     {
@@ -262,70 +275,22 @@ __global__ void connectivity_kernel(const unsigned long long *node_keys,
             continue;
         }
 
-        const int first = level_offsets[level + 1];
-        const int last = level_offsets[level + 2];
+        const long long first = level_offsets[level + 1];
+        const long long last = level_offsets[level + 2];
         const unsigned long long first_child_key = key << 3;
-        const int child = lower_bound_node_key(node_keys, first, last, first_child_key);
+        const long long child = lower_bound_node_key(node_keys, first, last, first_child_key);
         child_offsets[node] = child < last && node_keys[child] == first_child_key ? child : 0;
     }
 }
 
-/**
- * @brief Allocate device storage and enqueue a copy from a Thrust device vector.
- * @return Zero on successful enqueue, otherwise a CUDA error code.
- * @note The caller must free the allocation, including after a failed copy.
- *
- * @param source Device vector to copy.
- * @param destination Output pointer to a new device allocation owned by the caller.
- * @param stream CUDA stream for allocation and copying.
- */
-int copy_vector_to_raw(const thrust::device_vector<unsigned long long> &source,
-                       unsigned long long **destination,
-                       cudaStream_t stream)
-{
-    const std::size_t bytes = source.size() * sizeof(unsigned long long);
-    int status = check_cuda(cudaMallocAsync(reinterpret_cast<void **>(destination), bytes, stream),
-                            "octree allocation");
-    if (status != 0)
-        return status;
-    return check_cuda(cudaMemcpyAsync(*destination,
-                                      thrust::raw_pointer_cast(source.data()),
-                                      bytes, cudaMemcpyDeviceToDevice, stream),
-                      "octree copy");
-}
-
-/**
- * @brief Allocate device storage and enqueue a copy from a Thrust device vector.
- * @return Zero on successful enqueue, otherwise a CUDA error code.
- * @note The caller must free the allocation, including after a failed copy.
- *
- * @param source Device vector to copy.
- * @param destination Output pointer to a new device allocation owned by the caller.
- * @param stream CUDA stream for allocation and copying.
- */
-int copy_vector_to_raw(const thrust::device_vector<int> &source,
-                       int **destination,
-                       cudaStream_t stream)
-{
-    const std::size_t bytes = source.size() * sizeof(int);
-    int status = check_cuda(cudaMallocAsync(reinterpret_cast<void **>(destination), bytes, stream),
-                            "octree allocation");
-    if (status != 0)
-        return status;
-    return check_cuda(cudaMemcpyAsync(*destination,
-                                      thrust::raw_pointer_cast(source.data()),
-                                      bytes, cudaMemcpyDeviceToDevice, stream),
-                      "octree copy");
-}
-
 /** @brief Locate partition endpoints in the current replicated cornerstone array. */
-__global__ void partition_cuts_kernel(const unsigned long long *keys, int leaves,
+__global__ void partition_cuts_kernel(const unsigned long long *keys, long long leaves,
                                      const unsigned long long *partitions, int ranks,
-                                     int *cuts, int *crossing)
+                                     long long *cuts, long long *crossing)
 {
     for (int r = blockIdx.x * blockDim.x + threadIdx.x; r <= ranks; r += blockDim.x * gridDim.x)
     {
-        const int cut = lower_bound_node_key(keys, 0, leaves + 1, partitions[r]);
+        const long long cut = lower_bound_node_key(keys, 0, leaves + 1, partitions[r]);
         cuts[r] = cut;
         crossing[r] = keys[cut] == partitions[r] ? -1 : cut - 1;
     }
@@ -333,13 +298,13 @@ __global__ void partition_cuts_kernel(const unsigned long long *keys, int leaves
 
 /** @brief Emit split IDs only for leaves fully owned by this rank. */
 __global__ void owned_splits_kernel(const t_particle *particles, int count,
-                                    const unsigned long long *keys, int first, int size,
+                                    const unsigned long long *keys, long long first, long long size,
                                     unsigned long long begin, unsigned long long end,
-                                    unsigned long long ncrit, int *splits)
+                                    unsigned long long ncrit, long long *splits)
 {
-    for (int i = blockIdx.x * blockDim.x + threadIdx.x; i < size; i += blockDim.x * gridDim.x)
+    for (long long i = blockIdx.x * blockDim.x + threadIdx.x; i < size; i += blockDim.x * gridDim.x)
     {
-        const int leaf = first + i;
+        const long long leaf = first + i;
         splits[i] = -1;
         if (keys[leaf] < begin || keys[leaf + 1] > end || keys[leaf + 1] - keys[leaf] <= 1) continue;
         const int a = lower_bound_particle_key(particles, count, keys[leaf]);
@@ -350,20 +315,20 @@ __global__ void owned_splits_kernel(const t_particle *particles, int count,
 
 /** @brief Count only leaves crossed by at least one partition boundary. */
 __global__ void shared_counts_kernel(const t_particle *particles, int count,
-                                     const unsigned long long *keys, const int *shared,
-                                     int size, unsigned long long *counts)
+                                     const unsigned long long *keys, const long long *shared,
+                                     long long size, unsigned long long *counts)
 {
-    for (int i = blockIdx.x * blockDim.x + threadIdx.x; i < size; i += blockDim.x * gridDim.x)
+    for (long long i = blockIdx.x * blockDim.x + threadIdx.x; i < size; i += blockDim.x * gridDim.x)
     {
-        const int leaf = shared[i];
+        const long long leaf = shared[i];
         counts[i] = lower_bound_particle_key(particles, count, keys[leaf + 1])
                   - lower_bound_particle_key(particles, count, keys[leaf]);
     }
 }
 
-__global__ void mark_splits_kernel(const int *splits, int size, int *decisions)
+__global__ void mark_splits_kernel(const long long *splits, long long size, int *decisions)
 {
-    for (int i = blockIdx.x * blockDim.x + threadIdx.x; i < size; i += blockDim.x * gridDim.x)
+    for (long long i = blockIdx.x * blockDim.x + threadIdx.x; i < size; i += blockDim.x * gridDim.x)
         decisions[splits[i]] = 8;
 }
 
@@ -382,37 +347,37 @@ int partition_decisions(const t_particle *particles, int particle_count,
                         double& communication_seconds)
 {
     const int ranks = static_cast<int>(partitions.size()) - 1;
-    const int leaves = static_cast<int>(keys.size()) - 1;
+    const long long leaves = static_cast<long long>(keys.size()) - 1;
     const auto policy = thrust::cuda::par.on(stream);
-    thrust::device_vector<int> device_cuts(ranks + 1), device_crossing(ranks + 1);
+    thrust::device_vector<long long> device_cuts(ranks + 1), device_crossing(ranks + 1);
     partition_cuts_kernel<<<grid_size(ranks + 1), block_size, 0, stream>>>(
         thrust::raw_pointer_cast(keys.data()), leaves,
         thrust::raw_pointer_cast(device_partitions.data()), ranks,
         thrust::raw_pointer_cast(device_cuts.data()), thrust::raw_pointer_cast(device_crossing.data()));
-    std::vector<int> cuts(ranks + 1), crossing(ranks + 1);
+    std::vector<long long> cuts(ranks + 1), crossing(ranks + 1);
     int status = check_cuda(cudaMemcpyAsync(cuts.data(), thrust::raw_pointer_cast(device_cuts.data()),
-                                            cuts.size() * sizeof(int), cudaMemcpyDeviceToHost, stream), "partition cuts");
+                                            cuts.size() * sizeof(long long), cudaMemcpyDeviceToHost, stream), "partition cuts");
     if (status) return status;
     status = check_cuda(cudaMemcpyAsync(crossing.data(), thrust::raw_pointer_cast(device_crossing.data()),
-                                        crossing.size() * sizeof(int), cudaMemcpyDeviceToHost, stream), "partition crossings");
+                                        crossing.size() * sizeof(long long), cudaMemcpyDeviceToHost, stream), "partition crossings");
     if (status) return status;
     status = check_cuda(cudaStreamSynchronize(stream), "partition cuts synchronization");
     if (status) return status;
     const auto shared = partition_refinement::shared_leaves(crossing);
     shared_count = static_cast<int>(shared.size());
 
-    const int first = crossing[rank] >= 0 ? crossing[rank] : cuts[rank];
-    const int size = partitions[rank] == partitions[rank + 1] ? 0 : cuts[rank + 1] - first;
-    thrust::device_vector<int> local_splits(size);
+    const long long first = crossing[rank] >= 0 ? crossing[rank] : cuts[rank];
+    const long long size = partitions[rank] == partitions[rank + 1] ? 0 : cuts[rank + 1] - first;
+    thrust::device_vector<long long> local_splits(size);
     owned_splits_kernel<<<grid_size(size), block_size, 0, stream>>>(
         particles, particle_count, thrust::raw_pointer_cast(keys.data()), first, size,
         partitions[rank], partitions[rank + 1], ncrit, thrust::raw_pointer_cast(local_splits.data()));
     auto local_end = thrust::remove(policy, local_splits.begin(), local_splits.end(), -1);
-    std::vector<int> host_splits(local_end - local_splits.begin());
+    std::vector<long long> host_splits(local_end - local_splits.begin());
     if (!host_splits.empty())
     {
         status = check_cuda(cudaMemcpyAsync(host_splits.data(), thrust::raw_pointer_cast(local_splits.data()),
-                                            host_splits.size() * sizeof(int), cudaMemcpyDeviceToHost, stream), "owned splits");
+                                            host_splits.size() * sizeof(long long), cudaMemcpyDeviceToHost, stream), "owned splits");
         if (status) return status;
     }
     status = check_cuda(cudaStreamSynchronize(stream), "owned splits synchronization");
@@ -420,7 +385,7 @@ int partition_decisions(const t_particle *particles, int particle_count,
 
     if (shared_count)
     {
-        thrust::device_vector<int> device_shared(shared);
+        thrust::device_vector<long long> device_shared(shared);
         thrust::device_vector<unsigned long long> device_counts(shared_count);
         shared_counts_kernel<<<grid_size(shared_count), block_size, 0, stream>>>(
             particles, particle_count, thrust::raw_pointer_cast(keys.data()),
@@ -445,13 +410,13 @@ int partition_decisions(const t_particle *particles, int particle_count,
             for (int i = 0; i < shared_count; ++i)
                 if (counts[i] > static_cast<unsigned long long>(ncrit)) host_splits.push_back(shared[i]);
     }
-    std::vector<int> global_splits;
+    std::vector<long long> global_splits;
     status = partition_refinement::exchange_splits(host_splits, global_splits, comm, &communication_seconds);
     if (status) return status;
-    thrust::device_vector<int> device_splits(global_splits);
+    thrust::device_vector<long long> device_splits(global_splits);
     thrust::fill(policy, decisions.begin(), decisions.end(), 1);
-    mark_splits_kernel<<<grid_size(static_cast<int>(global_splits.size())), block_size, 0, stream>>>(
-        thrust::raw_pointer_cast(device_splits.data()), static_cast<int>(global_splits.size()),
+    mark_splits_kernel<<<grid_size(static_cast<long long>(global_splits.size())), block_size, 0, stream>>>(
+        thrust::raw_pointer_cast(device_splits.data()), static_cast<long long>(global_splits.size()),
         thrust::raw_pointer_cast(decisions.data()));
     status = check_cuda(cudaGetLastError(), "partition decisions launch");
     if (status) return status;
@@ -476,24 +441,29 @@ void append_binary(std::vector<unsigned char> &buffer, const T &value)
 }
 
 /**
- * @brief Enqueue release of the octree device arrays and reset its metadata.
+ * @brief Release the owned octree device vectors and reset its metadata.
  *
  * @param tree Tree to clear.
- * @param stream CUDA stream used for asynchronous deallocation.
+ * @param stream CUDA stream on which the last use must finish before release.
  */
 void free_distributed_octree_gpu(DistributedGpuOctree &tree,
                                  cudaStream_t stream)
 {
     if (tree.d_cornerstone)
-        cudaFreeAsync(tree.d_cornerstone, stream);
-    if (tree.d_node_keys)
-        cudaFreeAsync(tree.d_node_keys, stream);
-    if (tree.d_child_offsets)
-        cudaFreeAsync(tree.d_child_offsets, stream);
-    if (tree.d_level_offsets)
-        cudaFreeAsync(tree.d_level_offsets, stream);
-
-    tree = {};
+        check_cuda(cudaStreamSynchronize(stream), "octree release");
+    DistributedGpuOctree empty;
+    tree.cornerstone_storage.swap(empty.cornerstone_storage);
+    tree.node_key_storage.swap(empty.node_key_storage);
+    tree.child_storage.swap(empty.child_storage);
+    tree.level_storage.swap(empty.level_storage);
+    tree.d_cornerstone = tree.d_node_keys = nullptr;
+    tree.d_child_offsets = tree.d_level_offsets = nullptr;
+    tree.leaf_count = tree.node_count = 0;
+    tree.max_depth = MAX_DEPTH;
+    tree.ncrit = 0;
+#ifdef P_SFC_COLLECT_METRICS
+    tree.metrics = {};
+#endif
 }
 
 /**
@@ -585,7 +555,7 @@ int build_global_distributed_octree_gpu(DistributedGpuOctree &tree,
 
     for (int iteration = 0; iteration <= max_depth; ++iteration)
     {
-        const int leaf_count = static_cast<int>(cornerstone.size()) - 1;
+        const long long leaf_count = static_cast<long long>(cornerstone.size()) - 1;
         thrust::device_vector<int> decisions(leaf_count);
         int status = 0, shared_count = -1;
         double communication_seconds = 0;
@@ -624,9 +594,7 @@ int build_global_distributed_octree_gpu(DistributedGpuOctree &tree,
 #ifdef P_SFC_COLLECT_METRICS
             const double communication_start = MPI_Wtime();
 #endif
-            const int mpi_status = MPI_Allreduce(host_local_counts.data(), host_global_counts.data(),
-                                                 leaf_count, MPI_UNSIGNED_LONG_LONG, MPI_SUM,
-                                                 communicator);
+            const int mpi_status = reduce_histogram(host_local_counts, host_global_counts, communicator);
 #ifdef P_SFC_COLLECT_METRICS
             communication_seconds = MPI_Wtime() - communication_start;
 #endif
@@ -645,7 +613,7 @@ int build_global_distributed_octree_gpu(DistributedGpuOctree &tree,
 
         }
 
-        const int split_count = static_cast<int>(thrust::count(policy,
+        const long long split_count = static_cast<long long>(thrust::count(policy,
                                                                 decisions.begin(), decisions.end(), 8));
 #ifdef P_SFC_COLLECT_METRICS
         metrics.iterations.push_back({iteration, static_cast<long long>(cornerstone.size()),
@@ -657,9 +625,9 @@ int build_global_distributed_octree_gpu(DistributedGpuOctree &tree,
         if (split_count == 0)
             break;
 
-        thrust::device_vector<int> offsets(leaf_count);
-        thrust::exclusive_scan(policy, decisions.begin(), decisions.end(), offsets.begin());
-        const int new_leaf_count = thrust::reduce(policy, decisions.begin(), decisions.end(), 0);
+        thrust::device_vector<long long> offsets(leaf_count);
+        thrust::exclusive_scan(policy, decisions.begin(), decisions.end(), offsets.begin(), 0LL);
+        const long long new_leaf_count = leaf_count + 7LL * split_count;
         thrust::device_vector<unsigned long long> updated_cornerstone(
             static_cast<std::size_t>(new_leaf_count) + 1);
 
@@ -681,11 +649,9 @@ int build_global_distributed_octree_gpu(DistributedGpuOctree &tree,
         cornerstone.swap(updated_cornerstone);
     }
 
-    const int leaf_count = static_cast<int>(cornerstone.size()) - 1;
-    const int internal_count = (leaf_count - 1) / 7;
-    if (leaf_count > INT_MAX - internal_count)
-        return 3;
-    const int node_count = leaf_count + internal_count;
+    const long long leaf_count = static_cast<long long>(cornerstone.size()) - 1;
+    const long long internal_count = (leaf_count - 1) / 7;
+    const long long node_count = leaf_count + internal_count;
     thrust::device_vector<unsigned long long> node_keys(node_count);
     generate_nodes_kernel<<<grid_size(leaf_count), block_size, 0, stream>>>(
         thrust::raw_pointer_cast(cornerstone.data()), leaf_count,
@@ -700,14 +666,14 @@ int build_global_distributed_octree_gpu(DistributedGpuOctree &tree,
     for (int level = 0; level <= max_depth; ++level)
         level_markers[level] = 1ull << (3 * level);
     thrust::device_vector<unsigned long long> device_level_markers(level_markers);
-    thrust::device_vector<int> level_offsets(max_depth + 2);
+    thrust::device_vector<long long> level_offsets(max_depth + 2);
     thrust::lower_bound(policy,
                         node_keys.begin(), node_keys.end(),
                         device_level_markers.begin(), device_level_markers.end(),
                         level_offsets.begin());
     level_offsets[max_depth + 1] = node_count;
 
-    thrust::device_vector<int> child_offsets(node_count, 0);
+    thrust::device_vector<long long> child_offsets(node_count, 0);
     connectivity_kernel<<<grid_size(node_count), block_size, 0, stream>>>(
         thrust::raw_pointer_cast(node_keys.data()), node_count,
         thrust::raw_pointer_cast(level_offsets.data()),
@@ -720,18 +686,14 @@ int build_global_distributed_octree_gpu(DistributedGpuOctree &tree,
         return status;
 
     free_distributed_octree_gpu(tree, stream);
-    status = copy_vector_to_raw(cornerstone, &tree.d_cornerstone, stream);
-    if (status == 0)
-        status = copy_vector_to_raw(node_keys, &tree.d_node_keys, stream);
-    if (status == 0)
-        status = copy_vector_to_raw(child_offsets, &tree.d_child_offsets, stream);
-    if (status == 0)
-        status = copy_vector_to_raw(level_offsets, &tree.d_level_offsets, stream);
-    if (status != 0)
-    {
-        free_distributed_octree_gpu(tree, stream);
-        return status;
-    }
+    tree.cornerstone_storage.swap(cornerstone);
+    tree.node_key_storage.swap(node_keys);
+    tree.child_storage.swap(child_offsets);
+    tree.level_storage.swap(level_offsets);
+    tree.d_cornerstone = thrust::raw_pointer_cast(tree.cornerstone_storage.data());
+    tree.d_node_keys = thrust::raw_pointer_cast(tree.node_key_storage.data());
+    tree.d_child_offsets = thrust::raw_pointer_cast(tree.child_storage.data());
+    tree.d_level_offsets = thrust::raw_pointer_cast(tree.level_storage.data());
 
     tree.leaf_count = leaf_count;
     tree.node_count = node_count;
@@ -747,14 +709,10 @@ int build_global_distributed_octree_gpu(DistributedGpuOctree &tree,
         metrics.logical_leaves = leaf_count;
     }
     metrics.memory_bytes = (static_cast<unsigned long long>(leaf_count) + 1) * sizeof(unsigned long long)
-        + static_cast<unsigned long long>(node_count) * (sizeof(unsigned long long) + sizeof(int))
-        + (max_depth + 2) * sizeof(int);
+        + static_cast<unsigned long long>(node_count) * (sizeof(unsigned long long) + sizeof(long long))
+        + (max_depth + 2) * sizeof(long long);
     tree.metrics = std::move(metrics);
 #endif
-    status = check_cuda(cudaStreamSynchronize(stream), "global octree final copy");
-    if (status != 0)
-        return status;
-
     return 0;
 }
 
@@ -798,10 +756,10 @@ int compare_replica_array(const T *device, std::size_t count, MPI_Datatype datat
 int check_tree_replicas(const DistributedGpuOctree &tree, cudaStream_t stream,
                         MPI_Comm communicator)
 {
-    int dimensions[4] = {tree.leaf_count, tree.node_count, tree.max_depth, tree.ncrit};
-    int lower[4], upper[4];
-    MPI_Allreduce(dimensions, lower, 4, MPI_INT, MPI_MIN, communicator);
-    MPI_Allreduce(dimensions, upper, 4, MPI_INT, MPI_MAX, communicator);
+    long long dimensions[4] = {tree.leaf_count, tree.node_count, tree.max_depth, tree.ncrit};
+    long long lower[4], upper[4];
+    MPI_Allreduce(dimensions, lower, 4, MPI_LONG_LONG_INT, MPI_MIN, communicator);
+    MPI_Allreduce(dimensions, upper, 4, MPI_LONG_LONG_INT, MPI_MAX, communicator);
     if (!std::equal(lower, lower + 4, upper))
         return 1;
     if (compare_replica_array(tree.d_cornerstone, static_cast<std::size_t>(tree.leaf_count) + 1,
@@ -809,16 +767,16 @@ int check_tree_replicas(const DistributedGpuOctree &tree, cudaStream_t stream,
         compare_replica_array(tree.d_node_keys, tree.node_count,
                               MPI_UNSIGNED_LONG_LONG, stream, communicator) ||
         compare_replica_array(tree.d_child_offsets, tree.node_count,
-                              MPI_INT, stream, communicator) ||
+                              MPI_LONG_LONG_INT, stream, communicator) ||
         compare_replica_array(tree.d_level_offsets, tree.max_depth + 2,
-                              MPI_INT, stream, communicator))
+                              MPI_LONG_LONG_INT, stream, communicator))
         return 1;
     return 0;
 }
 }
 
 /**
- * @brief Write global leaf counts and replicated topology to a version-2 .gtree file.
+ * @brief Write global leaf counts and replicated topology to a version-3 .gtree file with 64-bit offsets.
  * @return Zero on success; nonzero for invalid input, MPI, CUDA, or file errors.
  * @pre All ranks participate. Histograms are reduced through host memory.
  *
@@ -837,7 +795,7 @@ int write_global_distributed_octree_gpu(const DistributedGpuOctree &tree,
                                          MPI_Comm communicator)
 {
     constexpr char magic[8] = {'P', 'S', 'F', 'C', 'G', 'T', 'R', 'E'};
-    constexpr std::uint32_t version = 2;
+    constexpr std::uint32_t version = 3;
 
     int invalid = !filename || tree.leaf_count < 1 || tree.node_count < 1 ||
         !tree.d_cornerstone || !tree.d_node_keys || !tree.d_child_offsets ||
@@ -883,8 +841,7 @@ int write_global_distributed_octree_gpu(const DistributedGpuOctree &tree,
     if (status != 0)
         return status;
 
-    if (MPI_Allreduce(host_local_counts.data(), global_counts.data(), tree.leaf_count,
-                      MPI_UNSIGNED_LONG_LONG, MPI_SUM, communicator) != MPI_SUCCESS)
+    if (reduce_histogram(host_local_counts, global_counts, communicator) != MPI_SUCCESS)
         return 2;
 
     unsigned long long local_total = static_cast<unsigned long long>(local_particle_count);
@@ -899,8 +856,8 @@ int write_global_distributed_octree_gpu(const DistributedGpuOctree &tree,
         std::vector<unsigned long long> cornerstone(
             static_cast<std::size_t>(tree.leaf_count) + 1);
         std::vector<unsigned long long> node_keys(tree.node_count);
-        std::vector<int> child_offsets(tree.node_count);
-        std::vector<int> level_offsets(static_cast<std::size_t>(tree.max_depth) + 2);
+        std::vector<long long> child_offsets(tree.node_count);
+        std::vector<long long> level_offsets(static_cast<std::size_t>(tree.max_depth) + 2);
 
         status = check_cuda(cudaMemcpyAsync(
                                 cornerstone.data(), tree.d_cornerstone,
@@ -916,13 +873,13 @@ int write_global_distributed_octree_gpu(const DistributedGpuOctree &tree,
         if (status == 0)
             status = check_cuda(cudaMemcpyAsync(
                                     child_offsets.data(), tree.d_child_offsets,
-                                    child_offsets.size() * sizeof(int),
+                                    child_offsets.size() * sizeof(long long),
                                     cudaMemcpyDeviceToHost, stream),
                                 "global tree dump child offset copy");
         if (status == 0)
             status = check_cuda(cudaMemcpyAsync(
                                     level_offsets.data(), tree.d_level_offsets,
-                                    level_offsets.size() * sizeof(int),
+                                    level_offsets.size() * sizeof(long long),
                                     cudaMemcpyDeviceToHost, stream),
                                 "global tree dump level offset copy");
         if (status == 0)
@@ -937,8 +894,8 @@ int write_global_distributed_octree_gpu(const DistributedGpuOctree &tree,
             output.reserve(48 + cornerstone.size() * sizeof(unsigned long long) +
                            global_counts.size() * sizeof(unsigned long long) +
                            node_keys.size() * sizeof(unsigned long long) +
-                           child_offsets.size() * sizeof(int) +
-                           level_offsets.size() * sizeof(int));
+                           child_offsets.size() * sizeof(long long) +
+                           level_offsets.size() * sizeof(long long));
             output.insert(output.end(), magic, magic + sizeof(magic));
             append_binary(output, version);
             append_binary(output, static_cast<std::uint32_t>(tree.max_depth));
@@ -954,9 +911,9 @@ int write_global_distributed_octree_gpu(const DistributedGpuOctree &tree,
             for (const auto value : node_keys)
                 append_binary(output, static_cast<std::uint64_t>(value));
             for (const auto value : child_offsets)
-                append_binary(output, static_cast<std::int32_t>(value));
+                append_binary(output, static_cast<std::int64_t>(value));
             for (const auto value : level_offsets)
-                append_binary(output, static_cast<std::int32_t>(value));
+                append_binary(output, static_cast<std::int64_t>(value));
 
             FILE *file = std::fopen(filename, "wb");
             if (!file || std::fwrite(output.data(), 1, output.size(), file) != output.size())

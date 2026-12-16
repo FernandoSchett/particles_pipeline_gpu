@@ -6,7 +6,7 @@ import sys
 from tree_reference import read_particles, check_conservation, check_gpu_particles
 
 MAGIC = b"PSFCGTRE"
-VERSION = 2
+VERSION = 3
 HEADER = struct.Struct("<8sIIIIQQQ")
 
 
@@ -30,7 +30,7 @@ def validate(path):
         magic, version, max_depth, ncrit, rank_count, particles, leaves, nodes = HEADER.unpack(header)
         if magic != MAGIC:
             raise ValueError(f"invalid magic: {magic!r}")
-        if version != VERSION:
+        if version not in (2, VERSION):
             raise ValueError(f"unsupported version: {version}")
         if not 1 <= max_depth <= 20 or ncrit < 1 or rank_count < 1 or leaves < 1 or nodes < 1:
             raise ValueError("invalid tree dimensions")
@@ -38,8 +38,8 @@ def validate(path):
         cornerstone = read_values(stream, struct.Struct("<Q"), leaves + 1, "cornerstone")
         leaf_counts = read_values(stream, struct.Struct("<Q"), leaves, "leaf counts")
         node_keys = read_values(stream, struct.Struct("<Q"), nodes, "node keys")
-        child_offsets = read_values(stream, struct.Struct("<i"), nodes, "child offsets")
-        level_offsets = read_values(stream, struct.Struct("<i"), max_depth + 2, "level offsets")
+        child_offsets = read_values(stream, struct.Struct("<i" if version == 2 else "<q"), nodes, "child offsets")
+        level_offsets = read_values(stream, struct.Struct("<i" if version == 2 else "<q"), max_depth + 2, "level offsets")
         if stream.read(1):
             raise ValueError("unexpected trailing bytes")
 

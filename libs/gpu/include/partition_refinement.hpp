@@ -35,10 +35,10 @@ inline bool make_boundaries(const std::vector<Key>& ranges, Key end,
 
 // Only strict interior crossings are shared. Aligned/repeated boundaries do
 // not introduce extra leaves; several boundaries can cross the same leaf.
-inline std::vector<int> shared_leaves(const std::vector<int>& crossing)
+inline std::vector<long long> shared_leaves(const std::vector<long long>& crossing)
 {
-    std::vector<int> shared;
-    for (int leaf : crossing) if (leaf >= 0) shared.push_back(leaf);
+    std::vector<long long> shared;
+    for (long long leaf : crossing) if (leaf >= 0) shared.push_back(leaf);
     std::sort(shared.begin(), shared.end());
     shared.erase(std::unique(shared.begin(), shared.end()), shared.end());
     return shared;
@@ -46,18 +46,19 @@ inline std::vector<int> shared_leaves(const std::vector<int>& crossing)
 
 // Replicate sparse split IDs, not a dense occupancy histogram. Each owned leaf
 // is emitted by its owner; rank zero emits the globally decided shared leaves.
-inline int exchange_splits(const std::vector<int>& local, std::vector<int>& global,
-                           MPI_Comm comm, double *mpi_seconds = nullptr)
+inline int exchange_splits(const std::vector<long long>& local, std::vector<long long>& global,
+                           MPI_Comm comm, double *mpi_seconds = nullptr, int window = INT_MAX)
 {
+    if (window <= 0) return 3;
     int ranks;
     MPI_Comm_size(comm, &ranks);
     if (ranks == 1) { global = local; return 0; }
-    int size = static_cast<int>(local.size());
-    std::vector<int> sizes(ranks), offsets(ranks);
+    long long size = local.size();
+    std::vector<long long> sizes(ranks), offsets(ranks);
 #ifdef P_SFC_COLLECT_METRICS
     double start = MPI_Wtime();
 #endif
-    int status = MPI_Allgather(&size, 1, MPI_INT, sizes.data(), 1, MPI_INT, comm);
+    int status = MPI_Allgather(&size, 1, MPI_LONG_LONG_INT, sizes.data(), 1, MPI_LONG_LONG_INT, comm);
 #ifdef P_SFC_COLLECT_METRICS
     if (mpi_seconds) *mpi_seconds += MPI_Wtime() - start;
 #endif
@@ -65,16 +66,32 @@ inline int exchange_splits(const std::vector<int>& local, std::vector<int>& glob
     long long total = 0;
     for (int r = 0; r < ranks; ++r)
     {
-        offsets[r] = static_cast<int>(total);
+        offsets[r] = total;
         total += sizes[r];
-        if (total > INT_MAX) return 3;
     }
     global.resize(static_cast<std::size_t>(total));
 #ifdef P_SFC_COLLECT_METRICS
     start = MPI_Wtime();
 #endif
-    status = MPI_Allgatherv(local.data(), size, MPI_INT, global.data(), sizes.data(),
-                            offsets.data(), MPI_INT, comm);
+    // MPI-3 counts and displacements are relative to each receive window.
+    int rank;
+    MPI_Comm_rank(comm, &rank);
+    std::vector<int> counts(ranks), displacements(ranks);
+    for (long long base = 0; base < total; base += window)
+    {
+        const auto end = std::min(total, base + window);
+        for (int r = 0; r < ranks; ++r)
+        {
+            const auto begin = std::max(base, offsets[r]);
+            const auto stop = std::min(end, offsets[r] + sizes[r]);
+            counts[r] = static_cast<int>(std::max(0LL, stop - begin));
+            displacements[r] = counts[r] ? static_cast<int>(begin - base) : 0;
+        }
+        const auto *send = counts[rank] ? local.data() + std::max(0LL, base - offsets[rank]) : nullptr;
+        status = MPI_Allgatherv(send, counts[rank], MPI_LONG_LONG_INT, global.data() + base,
+                                counts.data(), displacements.data(), MPI_LONG_LONG_INT, comm);
+        if (status != MPI_SUCCESS) return 2;
+    }
 #ifdef P_SFC_COLLECT_METRICS
     if (mpi_seconds) *mpi_seconds += MPI_Wtime() - start;
 #endif

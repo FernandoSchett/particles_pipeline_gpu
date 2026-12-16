@@ -165,7 +165,7 @@ int main(int argc, char **argv)
         for (int d = 0; d <= cfg.max_depth; ++d) {
             require(levels[d] >= 0 && levels[d] <= levels[d + 1] && levels[d + 1] <= tree.node_count,
                     "Invalid level offset range.");
-            for (int i = levels[d]; i < levels[d + 1]; ++i)
+            for (long long i = levels[d]; i < levels[d + 1]; ++i)
                 require(keys[i] >= (1ull << (3 * d)) && keys[i] < (2ull << (3 * d)),
                         "Node outside its recorded level.");
         }
@@ -179,7 +179,7 @@ int main(int argc, char **argv)
         cuda_check(cudaStreamSynchronize(stream));
         auto positions = host_copy(thrust::raw_pointer_cast(offsets.data()), offsets.size());
         std::vector<unsigned long long> counts(tree.leaf_count);
-        for (int i = 0; i < tree.leaf_count; ++i) counts[i] = positions[i + 1] - positions[i];
+        for (long long i = 0; i < tree.leaf_count; ++i) counts[i] = positions[i + 1] - positions[i];
         const auto actual = tree_prefix_histogram(keys, children, cornerstone, counts, cfg.max_depth, level);
         const std::string stem = std::string(cfg.output_dir) + "/prefix_n" + std::to_string(cfg.nprocs)
             + "_ncrit" + std::to_string(cfg.ncrit) + "_maxdepth" + std::to_string(cfg.max_depth)

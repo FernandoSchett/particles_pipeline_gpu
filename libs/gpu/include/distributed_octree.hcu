@@ -3,6 +3,7 @@
 
 #include <cuda_runtime_api.h>
 #include <mpi.h>
+#include <thrust/device_vector.h>
 
 #include "particle_types.hpp"
 #include "tree_metrics.hpp"
@@ -18,13 +19,20 @@ struct DistributedGpuOctree
 #ifdef P_SFC_COLLECT_METRICS
     TreeMetrics metrics;
 #endif
+    DistributedGpuOctree() = default;
+    DistributedGpuOctree(const DistributedGpuOctree &) = delete;
+    DistributedGpuOctree &operator=(const DistributedGpuOctree &) = delete;
+
+    // The device pointers below are non-owning views of these four vectors.
+    thrust::device_vector<unsigned long long> cornerstone_storage, node_key_storage;
+    thrust::device_vector<long long> child_storage, level_storage;
     unsigned long long *d_cornerstone = nullptr;
     unsigned long long *d_node_keys = nullptr;
-    int *d_child_offsets = nullptr;
-    int *d_level_offsets = nullptr;
+    long long *d_child_offsets = nullptr;
+    long long *d_level_offsets = nullptr;
 
-    int leaf_count = 0;
-    int node_count = 0;
+    long long leaf_count = 0;
+    long long node_count = 0;
     int max_depth = MAX_DEPTH;
     int ncrit = 0;
 };

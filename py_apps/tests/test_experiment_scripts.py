@@ -37,6 +37,8 @@ class ExperimentScriptsTests(unittest.TestCase):
                         MOCK_LOG=str(self.root / 'commands'), POWER='8', REPEATS='2',
                         DISTS='box', NP_LIST='4 8', NCRITS='16 32', MODES='strong weak',
                         P_SFC_RUN_MODE='benchmark')
+        for variable in ('STRONG_POWER', 'WEAK_POWER'):
+            self.env.pop(variable, None)
         self.env.pop('CPU_MAX_NP', None)
         self.env.pop('GPU_MAX_NP', None)
 
@@ -48,6 +50,31 @@ class ExperimentScriptsTests(unittest.TestCase):
     def run_script(self, script, **env):
         return subprocess.run(['bash', str(self.root / 'scripts' / script)],
                               env=dict(self.env, **env), capture_output=True, text=True)
+
+    def test_default_scaling_sizes(self):
+        self.env.pop('POWER')
+        for device in ('cpu', 'gpu'):
+            result = self.run_script(f'run_scale/run_scale_{device}.sh', REPEATS='1', NCRITS='1')
+            self.assertEqual(result.returncode, 0, result.stderr)
+            for mode, power in [('strong', 8), ('weak', 7)]:
+                folder = self.root / 'results' / device / f'box_pp{power}_seed67_depth15'
+                self.assertIn(f'modes={mode}\n', (folder / 'config.txt').read_text())
+                self.assertTrue((folder / 'ncrit1' / f'run_{mode}.log').exists())
+        lines = (self.root / 'commands').read_text().splitlines()
+        self.assertEqual(len(lines), 8)
+        self.assertEqual(sum('box 8 67 strong ' in line for line in lines), 4)
+        self.assertEqual(sum('box 7 67 weak ' in line for line in lines), 4)
+
+    def test_default_distributions(self):
+        self.env.pop('DISTS')
+        for device in ('cpu', 'gpu'):
+            result = self.run_script(f'run_scale/run_scale_{device}.sh',
+                                     REPEATS='1', NP_LIST='4', NCRITS='64', MODES='weak')
+            self.assertEqual(result.returncode, 0, result.stderr)
+        lines = (self.root / 'commands').read_text().splitlines()
+        self.assertEqual(len(lines), 6)
+        for dist in ('box', 'triangle', 'torus'):
+            self.assertEqual(sum(f' {dist} 8 67 weak ' in line for line in lines), 2)
 
     def test_exact_matrix_and_repetitions(self):
         for device in ('cpu', 'gpu'):
@@ -64,7 +91,7 @@ class ExperimentScriptsTests(unittest.TestCase):
         self.cache('ON')
         self.assertNotEqual(self.run_script('run_scale/run_scale_gpu.sh').returncode, 0)
         self.cache('OFF')
-        for env in ({'NP_LIST': '4 4'}, {'NCRITS': '0'}, {'DISTS': 'invalid'}, {'NP_LIST': ' '}):
+        for env in ({'WEAK_POWER': '9'}, {'STRONG_POWER': '-1'}, {'NP_LIST': '4 4'}, {'NCRITS': '0'}, {'DISTS': 'invalid'}, {'NP_LIST': ' '}):
             self.assertNotEqual(self.run_script('run_scale/run_scale_gpu.sh', **env).returncode, 0)
         self.assertFalse((self.root / 'commands').exists())
 
@@ -87,6 +114,7 @@ class ExperimentScriptsTests(unittest.TestCase):
         self.assertIn('--nodes=8', command)
 
     def test_parallel_jobs_reuse_workers_and_snapshot_build(self):
+        self.env.pop('POWER')
         sbatch = self.bin / 'sbatch'
         sbatch.write_text('#!/bin/bash\nset -e\necho "$*" >> "$MOCK_LOG.batch"\nbash "${@: -1}"\n')
         sbatch.chmod(0o755)
@@ -98,6 +126,8 @@ class ExperimentScriptsTests(unittest.TestCase):
         self.assertTrue(all('--wait' in line and '--exclusive' in line for line in batches))
         runs = (self.root / 'commands').read_text().splitlines()
         self.assertEqual(len(runs), 16)
+        self.assertEqual(sum('box 8 67 strong ' in line for line in runs), 8)
+        self.assertEqual(sum('box 7 67 weak ' in line for line in runs), 8)
         self.assertTrue(all('/results/.build/src/gpu_mpi_p_sfc_exe' in line for line in runs))
         configs = list((self.root / 'results/jobs').glob('*/gpu/*/config.txt'))
         self.assertEqual(len(configs), 8)

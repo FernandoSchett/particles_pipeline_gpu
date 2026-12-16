@@ -1,6 +1,14 @@
 # Scaling benchmarks
 
-Run from the project root on the cluster:
+Run `python3 py_apps/estimate_gpu_tree.py` from
+the project root to estimate replicated storage and peak usage with ncrit 1.
+The tree retains the original device vectors without a final copy. The peak
+model includes particle capacity and refinement buffers. Additional Thrust
+workspace, CUDA and MPI overhead can raise actual usage.
+For a four-rank pilot on a 40 GB GPU, use
+`MODES=strong POWER=8 NP_LIST=4 REPEATS=1 bash scripts/run_all_scale.sh`.
+
+Run the full default matrix only with sufficient memory:
 
 ```bash
 bash scripts/run_all_scale.sh
@@ -29,25 +37,25 @@ bash scripts/run_scale/call_scale_gpu.sh
 | CPU MPI ranks | 4, 8, 16, 32 (`NP_LIST`) |
 | GPU MPI ranks / GPUs | 4, 8, 16, 32 (`NP_LIST`) |
 | Repetitions | 5 for every combination, same seed |
-| Particle exponent | **8** (`POWER`) |
-| Distribution | box; `DISTS` also accepts triangle and torus |
+| Particle exponent | strong 8 (`STRONG_POWER`), weak 7 (`WEAK_POWER`) |
+| Distribution | box, triangle, torus (`DISTS`) |
 | Seed | 67 |
 | `maxdepth` | 15 |
 | Algorithm | table: redistribution + tree construction |
 | CPU threads per rank | 1 (`OMP_NUM_THREADS=1`) |
 | Placement | up to 128 CPU ranks/node or 4 GPUs/node |
 
-There are **40 CPU runs + 40 GPU runs = 80** by default. No warm-up run is
+There are **120 CPU runs + 120 GPU runs = 240** by default. No warm-up run is
 discarded. Only the rank counts in `NP_LIST` are run. Nodes increase
 when ranks exceed the configured per-node limit; one rank uses one GPU in GPU runs.
 
 **Strong:** 100,000,000 particles globally for every rank count.
 
-**Weak:** 100,000,000 × MPI ranks globally. For example, eight GPUs use
-800,000,000 particles. This is constant *average* work per rank: the existing
+**Weak:** 10,000,000 × MPI ranks globally. For example, eight GPUs use
+80,000,000 particles. This is constant *average* work per rank: the existing
 initial distribution is deliberately unbalanced, proportional to rank + 1,
 and particles are then redistributed by Morton key. The domain size stays
-fixed at power 8; increasing the weak-scaling particle count increases density.
+fixed at power 7 during weak scaling; increasing the weak-scaling particle count increases density.
 
 Within the selected matrix, mode, ncrit, resource count, distribution, repetition
 number and the resulting weak-scaling total vary. Seed, maxdepth and exponent
@@ -55,8 +63,8 @@ stay fixed within a run. Generation uses seed + rank, so changing rank count can
 change the exact sample even with a fixed seed.
 
 PEPC inputs are intentionally excluded: their fixed file particle count does
-not implement this 10^8 strong/weak matrix. No correctness tests, histograms or
-particle/tree dumps are run here (power 8 disables the debug exports).
+not implement this strong/weak matrix. No correctness tests, histograms or
+particle/tree dumps are run here (powers 7 and 8 disable the debug exports).
 The existing benchmark timings and RAM estimate are used; this is not a GPU
 peak-memory measurement. A full tree with ncrit=1 may exceed available memory;
 the scripts stop on the first failed execution instead of hiding failed samples.
@@ -76,8 +84,8 @@ Other environment variables:
   not each individual sample. Adjust for the full sweep and cluster limits.
 - `SCALE_OUTPUT_DIR`: optional destination; defaults to a new unique run folder.
 
-Matrix variables (space-separated lists): `DISTS="box"`, `MODES="strong weak"`,
-`NP_LIST="4 8 16 32"`, `NCRITS="1"`; scalar `POWER=8`, `REPEATS=5`,
+Matrix variables (space-separated lists): `DISTS="box triangle torus"`, `MODES="strong weak"`,
+`NP_LIST="4 8 16 32"`, `NCRITS="1"`; scalars `STRONG_POWER=8`, `WEAK_POWER=7`, `REPEATS=5`,
 `SEED=67`, `MAXDEPTH=15`. The shared `experiment_config.sh` validates these
 settings; it does not launch jobs. Allocations use the largest selected rank count.
 Optional `CPU_MAX_NP` / `GPU_MAX_NP` act as upper limits: a smaller limit rejects
@@ -92,13 +100,12 @@ NP_LIST="8" MODES="strong" NCRITS="16 32 64 128 256" \
   bash scripts/run_collect_metrics.sh
 ```
 
-Defaults of power 8 and five separate process launches apply to both commands.
-Use `DISTS="box triangle torus"` to select all geometries.
+Both commands default to five launches per configuration. Setting `POWER`
+overrides both defaults. A mode-specific exponent takes precedence over `POWER`.
+Use `DISTS="box"` to select only the cube.
 
-**Capacity limitation:** weak/32 with ncrit=1 is not established as executable.
-The replicated topology can exceed 32-bit node indices and GPU memory. This
-change does not widen those indices or automatically substitute another ncrit.
-Check capacity before submitting the full matrix.
+At 32 GPUs the default weak run has 320 million particles globally.
+Check available GPU memory before submitting the full matrix.
 
 ## Outputs
 
@@ -106,18 +113,19 @@ Check capacity before submitting the full matrix.
 results/scale/run_XXXXXX/
 ├── cpu/torus_pp8_seed67_depth15/
 │   ├── config.txt
-│   ├── ncrit1/
-│   │   ├── results_strong.csv
-│   │   ├── results_weak.csv
-│   │   ├── run_strong.log
-│   │   └── run_weak.log
-│   └── ncrit2/ ... ncrit256/
-└── gpu/torus_pp8_seed67_depth15/
+│   └── ncrit1/
+│       ├── results_strong.csv
+│       └── run_strong.log
+├── cpu/torus_pp7_seed67_depth15/
+│   ├── config.txt
+│   └── ncrit1/
+│       ├── results_weak.csv
+│       └── run_weak.log
+└── gpu/
     └── ...
 ```
 
-The same directory layout is created for `box_pp8_seed67_depth15` and
-`triangle_pp8_seed67_depth15`, separately from `torus_pp8_seed67_depth15`.
+All distributions and devices use the same layout.
 Each CSV contains all rank counts and repetitions for one device/distribution/mode/ncrit.
 The directory records ncrit because the current CSV schema has no ncrit column.
 `config.txt` records fixed settings and allocation ID. Logs identify the rank

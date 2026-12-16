@@ -20,8 +20,8 @@ namespace cornerstone
 #ifdef __CUDACC__
 __host__ __device__
 #endif
-inline void write_nodes(const unsigned long long *boundaries, int leaf,
-                        int leaf_count, int max_depth, unsigned long long *nodes)
+inline void write_nodes(const unsigned long long *boundaries, long long leaf,
+                        long long leaf_count, int max_depth, unsigned long long *nodes)
 {
     const auto key = boundaries[leaf];
     const auto next = boundaries[leaf + 1];
@@ -31,7 +31,7 @@ inline void write_nodes(const unsigned long long *boundaries, int leaf,
     const int range_bits = __builtin_ctzll(next - key);
 #endif
     const int leaf_level = max_depth - range_bits / 3;
-    const int internal_count = (leaf_count - 1) / 7;
+    const long long internal_count = (leaf_count - 1) / 7;
     nodes[internal_count + leaf] = (1ull << (3 * leaf_level)) | (key >> range_bits);
 
     // The final boundary is an endpoint, not a leaf start.
@@ -51,7 +51,7 @@ inline void write_nodes(const unsigned long long *boundaries, int leaf,
     for (int digit = 1; digit <= level + 1; ++digit)
         delta += weights[(key >> (3 * (max_depth - digit))) & 7];
     // With these weights the reference implementation uses +delta, not -delta.
-    const int index = (leaf + delta) / 7;
+    const long long index = (leaf + delta) / 7;
     nodes[index] = (1ull << (3 * level)) | (key >> (3 * (max_depth - level)));
 }
 } // namespace cornerstone

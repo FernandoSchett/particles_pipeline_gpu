@@ -146,7 +146,7 @@ int main(int argc, char **argv)
             write_tree_metrics(cfg, global_tree.metrics, tree_end - tree_start);
 #endif
             if (cfg.rank == 0)
-                std::printf("[GLOBAL GPU TREE] leaves=%d nodes=%d ncrit=%d depth=%d\n",
+                std::printf("[GLOBAL GPU TREE] leaves=%lld nodes=%lld ncrit=%d depth=%d\n",
                             global_tree.leaf_count, global_tree.node_count,
                             global_tree.ncrit, global_tree.max_depth);
         }
