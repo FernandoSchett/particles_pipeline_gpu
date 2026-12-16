@@ -64,7 +64,7 @@ def estimate(particles, dist, ncrit, depth=15):
 if __name__ == '__main__':
     print('mode ranks particles box_GB triangle_GB torus_GB max_estimated_peak_GB')
     for mode, base in [('strong', 10**8), ('weak', 10**8), ('weak', 10**7)]:
-        for ranks in (4, 8, 16, 32):
+        for ranks in (4, 8, 16, 32, 64):
             total = base if mode == 'strong' else base * ranks
             sizes = [storage(total, dist, 1, ranks) for dist in ('box', 'triangle', 'torus')]
             print(mode, ranks, total, *(f'{s:.2f}' for s, _ in sizes),

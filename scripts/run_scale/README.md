@@ -34,8 +34,8 @@ bash scripts/run_scale/call_scale_gpu.sh
 | --- | --- |
 | Scaling mode | strong, weak |
 | `ncrit` | 1 (`NCRITS`) |
-| CPU MPI ranks | 4, 8, 16, 32 (`NP_LIST`) |
-| GPU MPI ranks / GPUs | 4, 8, 16, 32 (`NP_LIST`) |
+| CPU MPI ranks | 4, 8, 16, 32, 64, 128, 256 (`CPU_NP_LIST`) |
+| GPU MPI ranks / GPUs | 4, 8, 16, 32, 64 (`GPU_NP_LIST`) |
 | Repetitions | 5 for every combination, same seed |
 | Particle exponent | strong 8 (`STRONG_POWER`), weak 7 (`WEAK_POWER`) |
 | Distribution | box, triangle, torus (`DISTS`) |
@@ -45,8 +45,8 @@ bash scripts/run_scale/call_scale_gpu.sh
 | CPU threads per rank | 1 (`OMP_NUM_THREADS=1`) |
 | Placement | up to 128 CPU ranks/node or 4 GPUs/node |
 
-There are **120 CPU runs + 120 GPU runs = 240** by default. No warm-up run is
-discarded. Only the rank counts in `NP_LIST` are run. Nodes increase
+There are **210 CPU runs + 150 GPU runs = 360** by default. No warm-up run is
+discarded. Set `NP_LIST` to override both defaults. Nodes increase
 when ranks exceed the configured per-node limit; one rank uses one GPU in GPU runs.
 
 **Strong:** 100,000,000 particles globally for every rank count.
@@ -85,7 +85,7 @@ Other environment variables:
 - `SCALE_OUTPUT_DIR`: optional destination; defaults to a new unique run folder.
 
 Matrix variables (space-separated lists): `DISTS="box triangle torus"`, `MODES="strong weak"`,
-`NP_LIST="4 8 16 32"`, `NCRITS="1"`; scalars `STRONG_POWER=8`, `WEAK_POWER=7`, `REPEATS=5`,
+`CPU_NP_LIST="4 8 16 32 64 128 256"`, `GPU_NP_LIST="4 8 16 32 64"`, `NCRITS="1"`; scalars `STRONG_POWER=8`, `WEAK_POWER=7`, `REPEATS=5`,
 `SEED=67`, `MAXDEPTH=15`. The shared `experiment_config.sh` validates these
 settings. Parallel jobs request only their own rank count. Sequential allocations use the largest selected count.
 Optional `CPU_MAX_NP` / `GPU_MAX_NP` act as upper limits: a smaller limit rejects
@@ -104,8 +104,12 @@ Both commands default to five launches per configuration. Setting `POWER`
 overrides both defaults. A mode-specific exponent takes precedence over `POWER`.
 Use `DISTS="box"` to select only the cube.
 
-At 32 GPUs the default weak run has 320 million particles globally.
-Check available GPU memory before submitting the full matrix.
+At 64 GPUs the default weak run has 640 million particles globally.
+The estimated peak is 61.34 GB per GPU with ncrit 1, exceeding 40 GB.
+For 40 GB GPUs, run strong separately and use
+`MODES=weak GPU_NP_LIST="4 8 16 32"` for weak scaling.
+The CPU weak run at 256 ranks has 2.56 billion particles. Check host RAM
+before submitting it with 128 ranks per node.
 
 ## Outputs
 

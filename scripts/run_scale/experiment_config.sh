@@ -9,7 +9,14 @@ SEED="${SEED:-67}"
 MAXDEPTH="${MAXDEPTH:-15}"
 DISTS="${DISTS:-box triangle torus}"
 MODES="${MODES:-strong weak}"
-NP_LIST="${NP_LIST:-4 8 16 32}"
+export CPU_NP_LIST="${CPU_NP_LIST:-${NP_LIST:-4 8 16 32 64 128 256}}"
+export GPU_NP_LIST="${GPU_NP_LIST:-${NP_LIST:-4 8 16 32 64}}"
+# A batch worker receives one explicit NP_LIST from the parallel launcher.
+case "${EXPERIMENT_DEVICE:-}" in
+    cpu) NP_LIST="$CPU_NP_LIST" ;;
+    gpu) NP_LIST="$GPU_NP_LIST" ;;
+    *) NP_LIST="${NP_LIST:-$GPU_NP_LIST}" ;;
+esac
 NCRITS="${NCRITS:-1}"
 P_SFC_RUN_MODE="${P_SFC_RUN_MODE:-benchmark}"
 PARALLEL="${PARALLEL:-1}"

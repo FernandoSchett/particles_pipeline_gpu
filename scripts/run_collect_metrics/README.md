@@ -20,7 +20,8 @@ Organization follows the other experiment folders:
   reusing the scaling runners so the matrix is defined in one place.
 
 The matrix is selected by the same variables as scaling: default box, triangle and torus, strong/weak,
-power 8 for strong and 7 for weak, ncrit 1, five repetitions and ranks 4/8/16/32. For ncrit sensitivity, use
+power 8 for strong and 7 for weak, ncrit 1, five repetitions and 4/8/16/32/64 GPU ranks and 4/8/16/32/64/128/256 CPU ranks.
+At 64 GPUs, default weak scaling exceeds the estimated 40 GB device budget. For ncrit sensitivity, use
 `NP_LIST="8" MODES="strong" NCRITS="16 32 64 128 256"`.
 `CPU_MAX_NP`, `GPU_MAX_NP`, `REPEATS`, `SEED`, `MAXDEPTH` and resource settings
 work as documented in [run_scale](../run_scale/README.md).

@@ -4,6 +4,7 @@ SCALE_DIR="$(cd "$(dirname "$0")" && pwd)"
 PROJECT_ROOT="$(cd "$SCALE_DIR/../.." && pwd)"
 source "$PROJECT_ROOT/scripts/load_modules_cpu.sh"
 
+if [[ -z "${NP_LIST:-}" ]]; then EXPERIMENT_DEVICE=cpu; fi
 source "$SCALE_DIR/experiment_config.sh"
 check_experiment_build
 MAX_NP="$EXPERIMENT_MAX_NP"

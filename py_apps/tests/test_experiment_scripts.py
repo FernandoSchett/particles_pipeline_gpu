@@ -191,3 +191,32 @@ bash "${@: -1}"
             self.assertIn('sbatch exit=9', failure.read_text())
             self.assertTrue((output / 'jobs/cpu_box_strong_ncrit16_np16').is_dir())
             (self.root / 'commands.next').unlink()
+
+    def test_default_device_sizes_for_both_campaigns(self):
+        for key in ('NP_LIST', 'CPU_NP_LIST', 'GPU_NP_LIST', 'PARALLEL', 'CPU_PER_NODE', 'GPU_PER_NODE'):
+            self.env.pop(key, None)
+        (self.root / 'scripts/compile.sh').write_text('exit 0\n')
+        (self.root / 'py_apps').mkdir()
+        for plotter in ('gen_results.py', 'plot_ncrit_metrics.py'):
+            (self.root / 'py_apps' / plotter).write_text('')
+        sbatch = self.bin / 'sbatch'
+        sbatch.write_text('#!/bin/bash\necho "$*" >> "$MOCK_LOG.batch"\nbash "${@: -1}"\n')
+        sbatch.chmod(0o755)
+        for script, flag in [('run_all_scale.sh', 'OFF'), ('run_collect_metrics.sh', 'ON')]:
+            self.cache(flag)
+            output = self.root / flag
+            result = self.run_script(script, REPEATS='1', NCRITS='1', MODES='strong',
+                                     SCALE_OUTPUT_DIR=str(output), METRICS_OUTPUT_DIR=str(output))
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            commands = (self.root / 'commands.batch').read_text().splitlines()
+            self.assertEqual(len(commands), 12)
+            self.assertTrue(any('cpu_box_strong_ncrit1_np256 ' in cmd and '--nodes=2 ' in cmd for cmd in commands))
+            self.assertTrue(any('gpu_box_strong_ncrit1_np64 ' in cmd and '--nodes=16 ' in cmd for cmd in commands))
+            runs = (self.root / 'commands').read_text().splitlines()
+            self.assertEqual(len(runs), 12)
+            for device, expected in [('cpu', [4, 8, 16, 32, 64, 128, 256]), ('gpu', [4, 8, 16, 32, 64])]:
+                ranks = [int(line.split('--ntasks=')[1].split()[0]) for line in runs
+                         if ('--gpus-per-task' in line) == (device == 'gpu')]
+                self.assertEqual(sorted(ranks), expected)
+            (self.root / 'commands.batch').unlink()
+            (self.root / 'commands').unlink()
