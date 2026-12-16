@@ -29,7 +29,7 @@ fi
 mkdir -p "$SCALE_OUTPUT_DIR"
 export SCALE_OUTPUT_DIR="$(cd "$SCALE_OUTPUT_DIR" && pwd)"
 echo "[INFO] CPU scale: ranks=$MAX_NP nodes=$NODES results=$SCALE_OUTPUT_DIR"
-if [[ "${PARALLEL:-0}" == 1 ]]; then
+if [[ "$PARALLEL" == 1 ]]; then
     run_parallel_experiments "$SCALE_OUTPUT_DIR" cpu
     exit
 fi

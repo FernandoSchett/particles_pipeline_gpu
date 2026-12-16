@@ -29,7 +29,7 @@ fi
 mkdir -p "$METRICS_OUTPUT_DIR"
 export METRICS_OUTPUT_DIR="$(cd "$METRICS_OUTPUT_DIR" && pwd)"
 echo "[INFO] CPU metrics: ranks=$MAX_NP nodes=$NODES results=$METRICS_OUTPUT_DIR"
-if [[ "${PARALLEL:-0}" == 1 ]]; then
+if [[ "$PARALLEL" == 1 ]]; then
     run_parallel_experiments "$METRICS_OUTPUT_DIR" cpu
     exit
 fi

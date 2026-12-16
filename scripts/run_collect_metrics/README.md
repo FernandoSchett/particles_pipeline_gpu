@@ -7,8 +7,11 @@ bash scripts/run_collect_metrics.sh
 ```
 
 The launcher builds with `P_SFC_COLLECT_METRICS=ON`,
-`P_SFC_ENABLE_VALIDATION=OFF` and `BUILD_TESTING=OFF`, then allocates CPU/GPU
-resources sequentially.
+`P_SFC_ENABLE_VALIDATION=OFF` and `BUILD_TESTING=OFF`, then submits CPU and GPU
+configurations through `sbatch` with up to four outstanding jobs by default.
+Each configuration runs its repetitions sequentially. Failures are isolated
+and recorded in `status.tsv` and `slurm/<configuration>.failed`. Other jobs
+continue. Automatic plotting requires a complete campaign.
 
 Organization follows the other experiment folders:
 
@@ -26,7 +29,7 @@ work as documented in [run_scale](../run_scale/README.md).
 NP_LIST="8" MODES="strong" NCRITS="16 32 64 128 256" bash scripts/run_collect_metrics.sh
 ```
 
-Output: `results/metrics/run_XXXXXX/{cpu,gpu}/<distribution_parameters>/ncrit<N>/`.
+Output: `results/metrics/run_XXXXXX/jobs/<configuration>/{cpu,gpu}/<distribution_parameters>/ncrit<N>/`.
 Set `METRICS_OUTPUT_DIR` to override the run directory. This includes normal
 timing CSVs/logs and `tree_metrics_<device>_rank<R>.csv` with iteration and final
 metrics. Collection has overhead; keep these runs separate from plain scaling.
@@ -36,7 +39,7 @@ They do not rebuild: binaries must have been compiled with metrics ON.
 
 ## Automatic plots
 
-After both allocations finish successfully, `run_collect_metrics.sh` calls
+After all jobs finish successfully, `run_collect_metrics.sh` calls
 `py_apps/plot_ncrit_metrics.py`. Use `PYTHON` to select the interpreter; it needs
 Matplotlib from `requirements.txt`. PNG figures and `ncrit_summary.csv` are
 saved under `<METRICS_OUTPUT_DIR>/plots/`.

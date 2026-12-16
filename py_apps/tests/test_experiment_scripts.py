@@ -107,7 +107,7 @@ class ExperimentScriptsTests(unittest.TestCase):
         self.assertEqual((self.root / 'profiling/campaign_mode.txt').read_text().strip(), 'profiling')
 
     def test_reservation_uses_selected_maximum(self):
-        result = self.run_script('run_scale/call_scale_gpu.sh', NP_LIST='4 8 16 32')
+        result = self.run_script('run_scale/call_scale_gpu.sh', PARALLEL='0', NP_LIST='4 8 16 32')
         self.assertEqual(result.returncode, 0, result.stderr)
         command = (self.root / 'commands').read_text()
         self.assertIn('--ntasks=32', command)
@@ -139,3 +139,55 @@ class ExperimentScriptsTests(unittest.TestCase):
         result = self.run_script('run_scale/call_scale_gpu.sh', PARALLEL='1')
         self.assertNotEqual(result.returncode, 0)
         self.assertIn('Some batch jobs failed', result.stderr)
+
+    def test_mixed_campaign_continues_after_failure_and_reuses_first_free_slot(self):
+        # Exercise both entry points without compiling or submitting real jobs.
+        (self.root / 'scripts/compile.sh').write_text('exit 0\n')
+        sbatch = self.bin / 'sbatch'
+        sbatch.write_text("""#!/bin/bash
+set -eu
+for arg in "$@"; do
+    case "$arg" in
+        --job-name=*) name=${arg#*=} ;;
+        --error=*) err=${arg#*=} ;;
+    esac
+done
+echo "1234;cluster"
+case "$name" in
+    cpu_box_strong_ncrit16_np4)
+        # The first job cannot finish until the third has started.
+        for i in {1..100}; do
+            if [[ -e "$MOCK_LOG.next" ]]; then break; fi
+            sleep 0.02
+        done
+        [[ -e "$MOCK_LOG.next" ]] || exit 77 ;;
+    gpu_box_strong_ncrit16_np4)
+        echo 'CUDA out of memory' > "$err"
+        exit 9 ;;
+    cpu_box_strong_ncrit16_np8)
+        touch "$MOCK_LOG.next" ;;
+esac
+bash "${@: -1}"
+""")
+        sbatch.chmod(0o755)
+        sacct = self.bin / 'sacct'
+        sacct.write_text('#!/bin/bash\necho "1234|OUT_OF_MEMORY|9:0|None"\n')
+        sacct.chmod(0o755)
+        for script, flag in [('run_all_scale.sh', 'OFF'), ('run_collect_metrics.sh', 'ON')]:
+            self.cache(flag)
+            output = self.root / flag
+            self.env.pop('PARALLEL', None)
+            result = self.run_script(script, MAX_CONCURRENT_JOBS='2', NCRITS='16',
+                                     MODES='strong', CPU_NP_LIST='4 8 16', GPU_NP_LIST='4 8',
+                                     SCALE_OUTPUT_DIR=str(output), METRICS_OUTPUT_DIR=str(output))
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn('completed=4 failed=1', result.stdout, result.stdout + result.stderr)
+            status = (output / 'status.tsv').read_text()
+            self.assertEqual(status.count('COMPLETED'), 4)
+            self.assertIn('FAILED\tgpu_box_strong_ncrit16_np4\t1234\t', status)
+            self.assertIn('OUT_OF_MEMORY', status)
+            failure = output / 'slurm/gpu_box_strong_ncrit16_np4.failed'
+            self.assertIn('CUDA out of memory', failure.read_text())
+            self.assertIn('sbatch exit=9', failure.read_text())
+            self.assertTrue((output / 'jobs/cpu_box_strong_ncrit16_np16').is_dir())
+            (self.root / 'commands.next').unlink()

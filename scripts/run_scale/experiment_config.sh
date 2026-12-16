@@ -12,7 +12,7 @@ MODES="${MODES:-strong weak}"
 NP_LIST="${NP_LIST:-4 8 16 32}"
 NCRITS="${NCRITS:-1}"
 P_SFC_RUN_MODE="${P_SFC_RUN_MODE:-benchmark}"
-PARALLEL="${PARALLEL:-0}"
+PARALLEL="${PARALLEL:-1}"
 [[ "$PARALLEL" == 0 || "$PARALLEL" == 1 ]] || { echo "PARALLEL must be 0 or 1" >&2; exit 1; }
 read -r -a DIST_VALUES <<< "$DISTS"
 read -r -a MODE_VALUES <<< "$MODES"
@@ -109,7 +109,7 @@ prepare_experiment_directory() {
 # Existing runners remain responsible for execution and CSV generation.
 run_parallel_experiments() {
     local campaign="$1"; shift
-    local limit="${MAX_CONCURRENT_JOBS:-4}" failed=0
+    local limit="${MAX_CONCURRENT_JOBS:-4}"
     [[ "$limit" =~ ^[1-9][0-9]*$ ]] || fail_experiment "Invalid MAX_CONCURRENT_JOBS"
     check_experiment_build
     prepare_experiment_directory "$campaign"
@@ -124,54 +124,5 @@ run_parallel_experiments() {
         [[ "$device" == gpu ]] && executable=gpu_mpi_p_sfc_exe
         cp "$EXPERIMENT_BUILD_DIR/src/$executable" "$campaign/.build/src/$executable"
     done
-    local -a pending=()
-    for device in "$@"; do
-        local ranks="$NP_LIST" partition time per_node worker
-        if [[ "$device" == cpu ]]; then
-            ranks="${CPU_NP_LIST:-$ranks}"
-            partition="${CPU_PARTITION:-dc-cpu}"; time="${CPU_TIME:-05:00:00}"; per_node="${CPU_PER_NODE:-128}"
-        else
-            ranks="${GPU_NP_LIST:-$ranks}"
-            partition="${GPU_PARTITION:-dc-gpu}"; time="${GPU_TIME:-05:00:00}"; per_node="${GPU_PER_NODE:-4}"
-        fi
-        [[ "$per_node" =~ ^[1-9][0-9]*$ ]] || fail_experiment "Invalid ranks per node"
-        worker="$PROJECT_ROOT/scripts/run_scale/run_scale_${device}.sh"
-        [[ "$P_SFC_RUN_MODE" == profiling ]] && worker="$PROJECT_ROOT/scripts/run_collect_metrics/run_collect_metrics_${device}.sh"
-        local -a rank_values
-        read -r -a rank_values <<< "$ranks"
-        for dist in "${DIST_VALUES[@]}"; do
-            for mode in "${MODE_VALUES[@]}"; do
-                for ncrit in "${NCRIT_VALUES[@]}"; do
-                    for np in "${rank_values[@]}"; do
-                        local name="${device}_${dist}_${mode}_ncrit${ncrit}_np${np}"
-                        local nodes=$(( (np + per_node - 1) / per_node ))
-                        local tasks=$(( np < per_node ? np : per_node ))
-                        local -a gpu_options=()
-                        [[ "$device" == gpu ]] && gpu_options=(--gpus-per-task=1)
-                        echo "[SUBMIT] $name nodes=$nodes repetitions=$REPEATS"
-                        (
-                            export P_SFC_JOB_SCRIPT="$worker"
-                            export EXPERIMENT_BUILD_DIR="$campaign/.build"
-                            export SCALE_OUTPUT_DIR="$campaign/jobs/$name" METRICS_OUTPUT_DIR="$campaign/jobs/$name"
-                            export NP_LIST="$np" DISTS="$dist" MODES="$mode" NCRITS="$ncrit"
-                            sbatch --wait --parsable --export=ALL --exclusive \
-                                --job-name="$name" --partition="$partition" --account="${ACCOUNT:-pepcexa}" --time="$time" \
-                                --nodes="$nodes" --ntasks="$np" --ntasks-per-node="$tasks" --cpus-per-task=1 \
-                                "${gpu_options[@]}" --output="$campaign/slurm/$name.out" --error="$campaign/slurm/$name.err" \
-                                "$campaign/.build/run_job.sh" > "$campaign/slurm/$name.jobid"
-                        ) &
-                        pending+=("$!")
-                        if ((${#pending[@]} >= limit)); then
-                            if ! wait "${pending[0]}"; then failed=1; fi
-                            pending=("${pending[@]:1}")
-                        fi
-                    done
-                done
-            done
-        done
-    done
-    for pid in "${pending[@]}"; do
-        if ! wait "$pid"; then failed=1; fi
-    done
-    ((failed == 0)) || fail_experiment "Some batch jobs failed; inspect $campaign/slurm. Plots were not generated."
+    "${PYTHON:-python3}" "$PROJECT_ROOT/scripts/run_scale/parallel_jobs.py" "$campaign" "$limit" "$@"
 }

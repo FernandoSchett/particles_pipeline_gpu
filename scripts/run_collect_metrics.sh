@@ -18,7 +18,7 @@ mkdir -p "$METRICS_OUTPUT_DIR"
 export METRICS_OUTPUT_DIR="$(cd "$METRICS_OUTPUT_DIR" && pwd)"
 echo "[INFO] Metrics results: $METRICS_OUTPUT_DIR"
 
-if [[ "${PARALLEL:-0}" == 1 ]]; then
+if [[ "$PARALLEL" == 1 ]]; then
     run_parallel_experiments "$METRICS_OUTPUT_DIR" cpu gpu
 else
     bash "$METRICS_DIR/call_collect_metrics_cpu.sh"

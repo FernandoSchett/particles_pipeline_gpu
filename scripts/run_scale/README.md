@@ -14,10 +14,10 @@ Run the full default matrix only with sufficient memory:
 bash scripts/run_all_scale.sh
 ```
 
-This loads the GPU build modules, rebuilds, then reserves CPU and GPU resources
-with `salloc`, sequentially. The structure follows `scripts/run_tests/`:
+The launcher loads the GPU modules, rebuilds and interleaves CPU and GPU
+submissions through `sbatch`. Each configuration gets its own allocation.
 
-- `../run_all_scale.sh`: build and call both allocations.
+- `../run_all_scale.sh`: build and submit both device queues.
 - `call_scale_cpu.sh`, `call_scale_gpu.sh`: reserve resources.
 - `run_scale_cpu.sh`, `run_scale_gpu.sh`: run the benchmark matrix with `srun`.
 
@@ -67,7 +67,7 @@ not implement this strong/weak matrix. No correctness tests, histograms or
 particle/tree dumps are run here (powers 7 and 8 disable the debug exports).
 The existing benchmark timings and RAM estimate are used; this is not a GPU
 peak-memory measurement. A full tree with ncrit=1 may exceed available memory;
-the scripts stop on the first failed execution instead of hiding failed samples.
+a failed repetition stops that configuration. Other parallel jobs continue.
 
 ## Configuration
 
@@ -87,7 +87,7 @@ Other environment variables:
 Matrix variables (space-separated lists): `DISTS="box triangle torus"`, `MODES="strong weak"`,
 `NP_LIST="4 8 16 32"`, `NCRITS="1"`; scalars `STRONG_POWER=8`, `WEAK_POWER=7`, `REPEATS=5`,
 `SEED=67`, `MAXDEPTH=15`. The shared `experiment_config.sh` validates these
-settings; it does not launch jobs. Allocations use the largest selected rank count.
+settings. Parallel jobs request only their own rank count. Sequential allocations use the largest selected count.
 Optional `CPU_MAX_NP` / `GPU_MAX_NP` act as upper limits: a smaller limit rejects
 an incompatible list instead of silently skipping configurations.
 
@@ -108,6 +108,8 @@ At 32 GPUs the default weak run has 320 million particles globally.
 Check available GPU memory before submitting the full matrix.
 
 ## Outputs
+
+The layout below is relative to each `jobs/<configuration>/` in parallel mode.
 
 ```text
 results/scale/run_XXXXXX/
@@ -294,13 +296,14 @@ negative coordinates. The recorded box_length is this Morton-domain side.
 
 ## Independent batch jobs per configuration
 
-Set `PARALLEL=1` to reuse the runners through `sbatch`, one job for each
+The default `PARALLEL=1` reuses the runners through `sbatch`, one job for each
 (device, distribution, mode, ncrit, rank count). Each job performs its REPEATS
 launches sequentially. Different configurations can run concurrently on
 exclusive nodes; scheduling and resource availability still apply.
 `MAX_CONCURRENT_JOBS=4` bounds submitted, unfinished jobs for this launcher.
-It limits jobs, not their summed GPU count. Waiting uses a bounded FIFO queue;
-a slow earlier job can temporarily leave some submission slots unused.
+It limits jobs, not their summed GPU count. As soon as any job ends, the launcher
+submits the next configuration. A rejected submission or failed job leaves
+the rest of the queue intact. Failed repetitions are not retried automatically.
 
 Separate device lists override `NP_LIST`:
 
@@ -327,10 +330,21 @@ Parallel outputs retain the existing CSV schema and per-configuration layout:
 
 - `.build/`: snapshot of executables and build flags for queued jobs.
 - `jobs/<device>_<distribution>_<mode>_ncrit<N>_np<P>/`: isolated job results.
-- `slurm/`: stdout, stderr and job IDs, one set per configuration.
+- `status.tsv` records the state, configuration, Slurm job ID and diagnostics as jobs finish.
+- `slurm/<configuration>.out` and `.err` contain job output. The `.jobid` and
+  `.submit.err` files capture the submission response and launcher errors.
+- On failure, `.failed` records the exit code and available log excerpts.
+  The launcher also requests `.sacct` accounting data when available.
 - `plots/`: automatic campaign-wide analysis of all successful configurations.
 
 Both Python plotters discover the nested job directories. No shared timing or
 metrics CSV is written by concurrent jobs. `CPU_TIME` and `GPU_TIME` apply to
 one configuration with all its repetitions in parallel mode. `PARALLEL=0`
 preserves the original sequential allocation workflow.
+
+From the campaign directory, use `tail -f status.tsv` to follow completions,
+`grep '^FAILED' status.tsv` to list failures and `squeue --me` for active jobs.
+If any job fails, the launcher exits nonzero after draining the queue and skips
+automatic plots. Preserve successful CSVs. Failed jobs can contain partial CSVs.
+Rerun failed configurations in a fresh directory with the corresponding
+device launcher and matching matrix variables.
