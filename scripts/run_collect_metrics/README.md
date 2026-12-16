@@ -19,15 +19,15 @@ Organization follows the other experiment folders:
 - `run_collect_metrics_cpu.sh` / `run_collect_metrics_gpu.sh`: run experiments,
   reusing the scaling runners so the matrix is defined in one place.
 
-The matrix is selected by the same variables as scaling: default box, triangle and torus, strong/weak,
-power 8 for strong and 7 for weak, ncrit 1, five repetitions and 4/8/16/32/64 GPU ranks and 4/8/16/32/64/128/256 CPU ranks.
-At 64 GPUs, default weak scaling exceeds the estimated 40 GB device budget. For ncrit sensitivity, use
-`NP_LIST="8" MODES="strong" NCRITS="16 32 64 128 256"`.
+Metric collection always uses strong scaling, even if the environment sets
+`MODES`. Defaults are box, triangle and torus, power 8, ncrit 1, five repetitions,
+4/8/16/32/64 GPU ranks and 4/8/16/32/64/128/256 CPU ranks.
+For ncrit sensitivity, keep the rank count fixed.
 `CPU_MAX_NP`, `GPU_MAX_NP`, `REPEATS`, `SEED`, `MAXDEPTH` and resource settings
 work as documented in [run_scale](../run_scale/README.md).
 
 ```bash
-NP_LIST="8" MODES="strong" NCRITS="16 32 64 128 256" bash scripts/run_collect_metrics.sh
+NP_LIST="8" NCRITS="1 2 4 8 16 32 64 128 256" bash scripts/run_collect_metrics.sh
 ```
 
 Output: `results/metrics/run_XXXXXX/jobs/<configuration>/{cpu,gpu}/<distribution_parameters>/ncrit<N>/`.

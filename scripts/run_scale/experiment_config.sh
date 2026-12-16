@@ -8,7 +8,12 @@ REPEATS="${REPEATS:-5}"
 SEED="${SEED:-67}"
 MAXDEPTH="${MAXDEPTH:-15}"
 DISTS="${DISTS:-box triangle torus}"
-MODES="${MODES:-strong weak}"
+P_SFC_RUN_MODE="${P_SFC_RUN_MODE:-benchmark}"
+if [[ "$P_SFC_RUN_MODE" == profiling ]]; then
+    MODES=strong
+else
+    MODES="${MODES:-strong weak}"
+fi
 export CPU_NP_LIST="${CPU_NP_LIST:-${NP_LIST:-4 8 16 32 64 128 256}}"
 export GPU_NP_LIST="${GPU_NP_LIST:-${NP_LIST:-4 8 16 32 64}}"
 # A batch worker receives one explicit NP_LIST from the parallel launcher.
@@ -18,7 +23,6 @@ case "${EXPERIMENT_DEVICE:-}" in
     *) NP_LIST="${NP_LIST:-$GPU_NP_LIST}" ;;
 esac
 NCRITS="${NCRITS:-1}"
-P_SFC_RUN_MODE="${P_SFC_RUN_MODE:-benchmark}"
 PARALLEL="${PARALLEL:-1}"
 [[ "$PARALLEL" == 0 || "$PARALLEL" == 1 ]] || { echo "PARALLEL must be 0 or 1" >&2; exit 1; }
 read -r -a DIST_VALUES <<< "$DISTS"
