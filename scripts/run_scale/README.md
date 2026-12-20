@@ -352,3 +352,30 @@ If any job fails, the launcher exits nonzero after draining the queue and skips
 automatic plots. Preserve successful CSVs. Failed jobs can contain partial CSVs.
 Rerun failed configurations in a fresh directory with the corresponding
 device launcher and matching matrix variables.
+
+## Paper figures after a parallel campaign
+
+From the repository root, pass one benchmark campaign containing `status.tsv`
+and `jobs/`. This step reads raw timing CSVs and requires no Slurm allocation.
+
+```bash
+python3 py_apps/plot_paper_scaling.py results/scale/run_XXXXXX
+```
+
+The default matrix expects 72 configurations and five distinct repetitions
+per configuration. Use `--help` for different rank lists, powers, ncrit, seed,
+depth or repetition count. Profiling campaigns cannot supply benchmark times.
+
+Inspect `plots/paper_ncrit1/coverage.csv` for failed, missing or invalid jobs.
+By default any missing point stops rendering. After checking the report, use
+`--allow-partial` to render only valid points in a separate `partial/` directory.
+Gaps are left unconnected. Missing baseline timings suppress the corresponding
+efficiency series. The original jobs and timing files remain unchanged.
+
+The PNG and PDF figures show load balancing (sum of phase maxima), tree
+construction, total measured time and total-time efficiency for both modes
+and all three geometries. Timing bars show sample standard deviation.
+The fifth figure reports mean CPU time divided by mean GPU time for matching
+rank counts and workloads. Each CPU rank uses one thread and each GPU rank
+uses one GPU. This ratio compares the two implementations at equal rank counts.
+The underlying values are in `comparison.csv`.
