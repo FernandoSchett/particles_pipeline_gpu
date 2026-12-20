@@ -4,7 +4,7 @@ set -euo pipefail
 SCRIPTS_DIR="$(cd "$(dirname "$0")" && pwd)"
 PROJECT_ROOT="$(dirname "$SCRIPTS_DIR")"
 TEST_DIR="$SCRIPTS_DIR/run_tests"
-PYTHON="${PYTHON:-python3}"
+source "$SCRIPTS_DIR/python_env.sh"
 
 export P_SFC_OUTPUT_DIR="${P_SFC_OUTPUT_DIR:-$PROJECT_ROOT/results/tests}"
 mkdir -p "$P_SFC_OUTPUT_DIR"
@@ -12,7 +12,6 @@ P_SFC_OUTPUT_DIR="$(cd "$P_SFC_OUTPUT_DIR" && pwd)"
 export INPUT_FILE="${INPUT_FILE:-$PROJECT_ROOT/results/particles/mpi/particle_000000000001.mpi}"
 INPUT_FILE="$(realpath "$INPUT_FILE")"
 [[ -r "$INPUT_FILE" ]] || { echo "Cannot read input: $INPUT_FILE" >&2; exit 1; }
-"$PYTHON" -c 'import numpy, matplotlib'
 export FIGURE_POWER="${FIGURE_POWER:-4}"
 export FIGURE_RANKS="${FIGURE_RANKS:-${GPU_MAX_NP:-8}}"
 [[ "$FIGURE_POWER" =~ ^[3-5]$ ]] || { echo "FIGURE_POWER must be 3, 4 or 5" >&2; exit 1; }

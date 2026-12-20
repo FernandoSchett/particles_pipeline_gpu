@@ -8,6 +8,7 @@ export P_SFC_RUN_MODE=benchmark
 source "$PROJECT_ROOT/scripts/run_scale/experiment_config.sh"
 
 source "$PROJECT_ROOT/scripts/load_modules_gpu.sh"
+source "$SCRIPTS_DIR/python_env.sh"
 sh "$PROJECT_ROOT/scripts/compile.sh" "$@" -DCMAKE_BUILD_TYPE=Release -DP_SFC_ENABLE_VALIDATION=OFF -DBUILD_TESTING=OFF -DP_SFC_COLLECT_METRICS=OFF -DP_SFC_PARTITION_AWARE=ON
 
 if [[ -z "${SCALE_OUTPUT_DIR:-}" ]]; then
@@ -25,4 +26,4 @@ else
     bash "$SCALE_DIR/call_scale_gpu.sh"
 fi
 
-"${PYTHON:-python3}" "$PROJECT_ROOT/py_apps/gen_results.py" "$SCALE_OUTPUT_DIR"
+"$PYTHON" "$PROJECT_ROOT/py_apps/gen_results.py" "$SCALE_OUTPUT_DIR"

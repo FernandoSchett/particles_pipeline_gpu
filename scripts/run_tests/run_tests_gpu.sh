@@ -12,6 +12,7 @@ INPUT_FILE="$(realpath "$INPUT_FILE")"
 mkdir -p "$P_SFC_OUTPUT_DIR"
 P_SFC_OUTPUT_DIR="$(cd "$P_SFC_OUTPUT_DIR" && pwd)"
 source ../load_modules_gpu.sh
+source ../python_env.sh
 
 export P_SFC_VERIFY_REPLICAS=1
 
@@ -70,7 +71,7 @@ for dist in "${DISTS[@]}"; do
         --gpus-per-task=1 \
         "$PROJECT_ROOT/build/src/p_sfc_cpu_gpu_validation" \
         "$dist" "$PP" "$seed" "$MODE" table "$INPUT_FILE" "${NCRIT:-1}" "${MAXDEPTH:-15}"
-      "${PYTHON:-python3}" "$PROJECT_ROOT/py_apps/plot_prefix_histograms.py" "$prefix_dir"/prefix_*.csv
+      "$PYTHON" "$PROJECT_ROOT/py_apps/plot_prefix_histograms.py" "$prefix_dir"/prefix_*.csv
     done
   done
 done
@@ -80,7 +81,7 @@ if [[ "${RUN_EDGE_CASES:-1}" == 1 ]]; then
     edge_np=$(( MAX_NP < 4 ? MAX_NP : 4 ))
     edge_nodes=$(( (edge_np + GPU_PER_NODE - 1) / GPU_PER_NODE ))
     edge_tasks=$(( edge_np < GPU_PER_NODE ? edge_np : GPU_PER_NODE ))
-    "${PYTHON:-python3}" "$PROJECT_ROOT/py_apps/run_tree_correctness.py" \
+    "$PYTHON" "$PROJECT_ROOT/py_apps/run_tree_correctness.py" \
         --device gpu --executable "$PROJECT_ROOT/build/src/gpu_mpi_p_sfc_exe" \
         --ncrit "${NCRIT:-1}" --maxdepth "${MAXDEPTH:-15}" \
         --ranks "$edge_np" --launcher srun --rank-flag=-n \

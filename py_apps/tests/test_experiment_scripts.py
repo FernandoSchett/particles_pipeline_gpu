@@ -3,6 +3,7 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -31,7 +32,7 @@ class ExperimentScriptsTests(unittest.TestCase):
             path = self.bin / name
             path.write_text('#!/bin/bash\n' + body + '\n')
             path.chmod(0o755)
-        self.env = dict(os.environ, PATH=f'{self.bin}:{os.environ["PATH"]}',
+        self.env = dict(os.environ, PYTHON=sys.executable, PATH=f'{self.bin}:{os.environ["PATH"]}',
                         SCALE_OUTPUT_DIR=str(self.root / 'results'),
                         METRICS_OUTPUT_DIR=str(self.root / 'results'),
                         MOCK_LOG=str(self.root / 'commands'), POWER='8', REPEATS='2',
@@ -50,6 +51,24 @@ class ExperimentScriptsTests(unittest.TestCase):
     def run_script(self, script, **env):
         return subprocess.run(['bash', str(self.root / 'scripts' / script)],
                               env=dict(self.env, **env), capture_output=True, text=True)
+
+    def test_saved_python_without_activation(self):
+        venv = self.root / 'gsp25_particle_sfc/bin'
+        venv.mkdir(parents=True)
+        python = venv / 'python'
+        python.write_text('#!/bin/bash\necho "$0"\n')
+        python.chmod(0o755)
+        result = self.run_script('python_env.sh', HOME=str(self.root), VIRTUAL_ENV='', PYTHON='')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn(str(python), result.stderr)
+
+    def test_missing_plot_dependencies_stop_before_compilation(self):
+        (self.root / 'scripts/compile.sh').write_text('touch "$MOCK_LOG"\n')
+        for script in ('run_all_scale.sh', 'run_collect_metrics.sh', 'run_all_tests.sh'):
+            result = self.run_script(script, PYTHON='/bin/false')
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn('setup_py_env.sh', result.stderr)
+            self.assertFalse((self.root / 'commands').exists())
 
     def test_default_scaling_sizes(self):
         self.env.pop('POWER')

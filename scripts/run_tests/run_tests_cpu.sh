@@ -12,6 +12,7 @@ INPUT_FILE="$(realpath "$INPUT_FILE")"
 mkdir -p "$P_SFC_OUTPUT_DIR"
 P_SFC_OUTPUT_DIR="$(cd "$P_SFC_OUTPUT_DIR" && pwd)"
 source ../load_modules_cpu.sh
+source ../python_env.sh
 
 DISTS=(pepc_shape)
 SEEDS=(67)
@@ -62,7 +63,7 @@ if [[ "${RUN_EDGE_CASES:-1}" == 1 ]]; then
     edge_np=$(( MAX_NP < 4 ? MAX_NP : 4 ))
     edge_nodes=$(( (edge_np + CPU_PER_NODE - 1) / CPU_PER_NODE ))
     edge_tasks=$(( edge_np < CPU_PER_NODE ? edge_np : CPU_PER_NODE ))
-    "${PYTHON:-python3}" "$PROJECT_ROOT/py_apps/run_tree_correctness.py" \
+    "$PYTHON" "$PROJECT_ROOT/py_apps/run_tree_correctness.py" \
         --device cpu --executable "$PROJECT_ROOT/build/src/p_sfc_exe" \
         --ncrit "${NCRIT:-1}" --maxdepth "${MAXDEPTH:-15}" \
         --ranks "$edge_np" --launcher srun --rank-flag=-n \

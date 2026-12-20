@@ -1,7 +1,5 @@
 numpy
 matplotlib
 pandas
-numpy
-matplotlib
 seaborn
 jupytext

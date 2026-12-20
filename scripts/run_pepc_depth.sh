@@ -9,9 +9,8 @@ build="$(realpath "$campaign/.build")"
 binary="$build/src/gpu_mpi_p_sfc_exe"
 [[ -x "$binary" ]] && grep -qx 'P_SFC_COLLECT_METRICS:BOOL=ON' "$build/CMakeCache.txt" ||
     { echo "Expected a collect_metrics snapshot with GPU executable" >&2; exit 1; }
-python="${PYTHON:-python3}"
-"$python" -c 'import matplotlib'
-info="$("$python" py_apps/pepc_depth.py --inspect "$input")"
+source "$root/scripts/python_env.sh"
+info="$("$PYTHON" py_apps/pepc_depth.py --inspect "$input")"
 IFS=$'\t' read -r count file <<< "$info"
 ranks="${PEPC_RANKS:-16}"
 depth="${MAXDEPTH:-20}"
@@ -36,4 +35,4 @@ echo "Results: $out"
         --ntasks-per-node="$((ranks < 4 ? ranks : 4))" --gpus-per-task=1 --cpus-per-task=1 \
         --kill-on-bad-exit=1 "$binary" pepc_shape 4 67 strong table "$file" "$ncrit" "$depth"
 ) 2>&1 | tee "$out/run.log"
-"$python" py_apps/pepc_depth.py --metrics "$out" --expected-particles "$count"
+"$PYTHON" py_apps/pepc_depth.py --metrics "$out" --expected-particles "$count"
