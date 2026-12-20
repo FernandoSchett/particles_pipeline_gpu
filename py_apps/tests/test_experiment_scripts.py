@@ -26,7 +26,7 @@ class ExperimentScriptsTests(unittest.TestCase):
         for name, body in {
             'srun': 'printf "%s %s\\n" "$P_SFC_REPETITION" "$*" >> "$MOCK_LOG"',
             'salloc': 'printf "%s\\n" "$*" >> "$MOCK_LOG"',
-            'git': 'echo mock-revision',
+            'git': 'if [[ -n "${P_SFC_JOB_SCRIPT:-}" ]]; then exit 127; fi; echo mock-revision',
         }.items():
             path = self.bin / name
             path.write_text('#!/bin/bash\n' + body + '\n')
@@ -131,6 +131,10 @@ class ExperimentScriptsTests(unittest.TestCase):
         self.assertTrue(all('/results/.build/src/gpu_mpi_p_sfc_exe' in line for line in runs))
         configs = list((self.root / 'results/jobs').glob('*/gpu/*/config.txt'))
         self.assertEqual(len(configs), 8)
+        for config in configs:
+            for filename in ('commit.txt', 'source_changes.patch'):
+                self.assertEqual((config.parents[2] / filename).read_bytes(),
+                                 (self.root / 'results' / filename).read_bytes())
 
     def test_failed_parallel_job_propagates(self):
         sbatch = self.bin / 'sbatch'

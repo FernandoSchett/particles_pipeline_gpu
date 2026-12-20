@@ -111,8 +111,15 @@ prepare_experiment_directory() {
         [[ -z "$(ls -A "$destination")" ]] || fail_experiment "Existing output has no campaign provenance: use a new directory"
         printf '%s\n' "$P_SFC_RUN_MODE" > "$destination/campaign_mode.txt"
         cp "$EXPERIMENT_BUILD_DIR/CMakeCache.txt" "$destination/build_config.txt"
-        git -C "$PROJECT_ROOT" rev-parse HEAD > "$destination/commit.txt"
-        git -C "$PROJECT_ROOT" diff --binary > "$destination/source_changes.patch"
+        # Compute nodes reuse the revision recorded before the binary snapshot.
+        if [[ -n "${P_SFC_JOB_SCRIPT:-}" && "$EXPERIMENT_BUILD_DIR" == */.build ]]; then
+            local campaign="${EXPERIMENT_BUILD_DIR%/.build}"
+            [[ "$destination" == "$campaign"/jobs/* ]] || fail_experiment "Unexpected batch output directory"
+            cp "$campaign/commit.txt" "$campaign/source_changes.patch" "$destination/"
+        else
+            git -C "$PROJECT_ROOT" rev-parse HEAD > "$destination/commit.txt"
+            git -C "$PROJECT_ROOT" diff --binary > "$destination/source_changes.patch"
+        fi
     fi
 }
 
