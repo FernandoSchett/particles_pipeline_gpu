@@ -198,3 +198,49 @@ each rank and across ranks. `VALIDATION_DEPTH` defaults to 1 (eight bins).
 Choose a level no deeper than the shallowest occupied leaf. An occupied
 leaf cannot be assigned to finer bins using only its particle count.
 These small runs demonstrate correctness independently of performance runs.
+
+## PEPC dataset demonstration
+
+The input is a single complete restart, not a directory of MPI rank shards.
+Check the header count and expected byte length before requesting GPU time.
+
+```bash
+python3 py_apps/pepc_depth.py --inspect /p/scratch/pepcexa/chew1/particles_1e8
+```
+
+If multiple snapshots match, choose the timestep used by the original PEPC CPU
+run. Check the input provenance, domain convention, threshold and depth with
+the original run. A matching record size alone cannot verify these details.
+
+Use an existing parallel profiling campaign's frozen executable. This new
+run allocates 16 GPUs (four nodes at four GPUs/node), with ncrit 1 and
+depth limit 20 by default. Set PEPC_RANKS, NCRIT or MAXDEPTH if needed.
+The power argument 4 disables large particle and tree dumps. Particle count
+comes from the file. Outputs go to a new results/pepc/run_XXXXXX directory.
+
+```bash
+bash scripts/run_pepc_depth.sh /path/to/restart.mpi results/metrics/run_XXXXXX
+```
+
+Refinement starts at the root with fixed particle positions. Every split
+creates eight children. A terminal leaf never becomes overloaded later.
+Consequently the number of splits in round d equals the global internal
+node count at depth d. Read rank zero once because the GPU topology is
+replicated. The tool verifies convergence and final node and leaf totals.
+Depth 20 allows internal nodes at 0–19 and leaves down to 20.
+The count CSV includes the terminal level with zero internal nodes.
+
+To compare with the original PEPC CPU implementation, supply its global
+unique internal-node counts with CSV header `depth,internal_nodes`, one
+row per depth starting at zero. Exclude leaves and duplicate remote nodes.
+The program cannot determine whether the two inputs or domains match.
+Keep the comparison separate from the standalone GPU plot.
+
+```bash
+python3 py_apps/pepc_depth.py --metrics results/pepc/run_XXXXXX \
+  --reference pepc_cpu.csv --output results/pepc/run_XXXXXX/comparison
+```
+
+For a small existing GPU test dump, use `--gtree path/to/file.gtree` instead
+of `--metrics`. The dump validator reads the full tree into host memory.
+Do not use that path on large production data.
