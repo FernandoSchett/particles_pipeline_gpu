@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+ulimit -c 0
 SCALE_DIR="$(cd "$(dirname "$0")" && pwd)"
 PROJECT_ROOT="$(cd "$SCALE_DIR/../.." && pwd)"
 source "$PROJECT_ROOT/scripts/load_modules_cpu.sh"

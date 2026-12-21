@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Run one isolated PEPC demonstration using the frozen profiling executable.
 set -euo pipefail
+ulimit -c 0
 root="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$root"
 input="${1:-/p/scratch/pepcexa/chew1/particles_1e8}"

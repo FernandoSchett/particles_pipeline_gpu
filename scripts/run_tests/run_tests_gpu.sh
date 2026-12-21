@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+ulimit -c 0
 shopt -s nullglob
 
 TEST_DIR="$(cd "$(dirname "$0")" && pwd)"
