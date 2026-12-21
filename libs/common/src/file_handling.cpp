@@ -1,6 +1,9 @@
 #include "file_handling.hpp"
 
 #include <cstdlib>
+#include <algorithm>
+#include <bit>
+#include <type_traits>
 
 MPI_Datatype MPI_particle, MPI_particle_data, MPI_particle_results, MPI_particle_pepc;
 
@@ -202,44 +205,63 @@ int register_MPI_Particle_pepc(MPI_Datatype *MPI_Particle_pepc)
 int parallel_read_pepc_particles(MPI_Comm comm, t_pepc_particle **pepc_array, \
                                  const char *filename, int64_t *n_total, int64_t *n_local)
 {
-    MPI_File fh;
-    MPI_Status status;
-    int comm_size, comm_rank;
-    int dummy;
-    int64_t particles_remainder;
-    int64_t setView_offset = 0;
-    int64_t total_p, local_p;
-    register_MPI_Particle_pepc(&MPI_particle_pepc);
+    // Single-file PEPC restart layout, also checked by py_apps/pepc_depth.py.
+    constexpr int64_t header = 128, record = 216;
+    static_assert(sizeof(t_pepc_particle) == record && std::is_trivially_copyable_v<t_pepc_particle>);
+    static_assert(std::endian::native == std::endian::little);
+    int ranks, rank;
+    MPI_Comm_size(comm, &ranks);
+    MPI_Comm_rank(comm, &rank);
+    *pepc_array = nullptr;
+    *n_total = *n_local = 0;
 
-    MPI_Comm_size(comm, &comm_size);
-    MPI_Comm_rank(comm, &comm_rank);
-
-    std::ifstream fin(filename);
-    int missing = !fin;
-    MPI_Allreduce(MPI_IN_PLACE, &missing, 1, MPI_INT, MPI_MAX, comm);
-    if (missing) {
-        std::cerr << "Can't open file, check if it exists.\n" << std::endl;
+    const double start = MPI_Wtime();
+    std::ifstream input(filename, std::ios::binary | std::ios::ate);
+    int64_t total = 0;
+    if (rank == 0)
+    {
+        const std::streamoff bytes = input.tellg();
+        if (!input.seekg(0).read(reinterpret_cast<char *>(&total), sizeof(total)) ||
+            bytes < header || (bytes - header) % record || total != (bytes - header) / record)
+            total = 0;
+    }
+    MPI_Bcast(&total, 1, MPI_INT64_T, 0, comm);
+    if (total <= 0)
+    {
+        if (rank == 0) std::fprintf(stderr, "PEPC: unreadable or invalid restart: %s\n", filename);
         return 1;
     }
 
-    MPI_File_open(comm, filename, MPI_MODE_RDONLY, MPI_INFO_NULL, &fh);
-    MPI_File_set_view(fh, 0, MPI_BYTE, MPI_BYTE, "native", MPI_INFO_NULL);
-    MPI_File_read(fh, &total_p, 1, MPI_INT64_T, &status);
-    MPI_File_read(fh, &dummy, 1, MPI_INT, &status);
-
-    local_p = total_p/comm_size;
-    particles_remainder = total_p%comm_size;
-    if (comm_rank < particles_remainder) local_p += 1;
-
-    *pepc_array = (t_pepc_particle *)malloc(local_p*sizeof(t_pepc_particle));
-
-    setView_offset = 128;
-    MPI_File_set_view(fh, setView_offset, MPI_particle_pepc, MPI_particle_pepc, "native", MPI_INFO_NULL);
-    MPI_File_read_ordered(fh, (*pepc_array), local_p, MPI_particle_pepc, &status);
-    MPI_File_close(&fh);
-
-    *n_total = total_p;
-    *n_local = local_p;
+    // Each rank reads its contiguous range without a shared MPI file pointer.
+    const int64_t base = total / ranks, remainder = total % ranks;
+    const int64_t first = rank * base + std::min<int64_t>(rank, remainder);
+    const int64_t count = base + (rank < remainder);
+    const int64_t offset = header + first * record;
+    auto *data = static_cast<t_pepc_particle *>(std::malloc(std::max<int64_t>(1, count) * record));
+    if (rank == 0)
+        std::fprintf(stderr, "PEPC: reading %lld records across %d ranks\n", (long long)total, ranks);
+    int failed = !data || !input.seekg(offset);
+    constexpr int64_t chunk = 64 * 1024 * 1024;
+    for (int64_t pos = 0; !failed && pos < count * record; )
+    {
+        const auto length = std::min(chunk, count * record - pos);
+        failed = !input.read(reinterpret_cast<char *>(data) + pos, length);
+        pos += length;
+    }
+    if (failed)
+        std::fprintf(stderr, "PEPC rank %d: %s failed at offset %lld for %lld records in %s\n",
+                     rank, data ? "read" : "allocation", (long long)offset, (long long)count, filename);
+    MPI_Allreduce(MPI_IN_PLACE, &failed, 1, MPI_INT, MPI_MAX, comm);
+    if (failed)
+    {
+        std::free(data);
+        return 1;
+    }
+    if (rank == 0)
+        std::fprintf(stderr, "PEPC: restart read complete in %.3f s\n", MPI_Wtime() - start);
+    *pepc_array = data;
+    *n_total = total;
+    *n_local = count;
     return 0;
 }
 

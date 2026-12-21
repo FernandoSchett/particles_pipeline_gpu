@@ -109,9 +109,6 @@ int pepc_distribution_cpu(t_particle **particles, ExecConfig &cfg, MPI_Comm comm
     std::free(*particles);
     pepc_to_simple_particle_array(cfg.rank, &input, particles, local);
     std::free(input);
-    MPI_Type_free(&MPI_particle_pepc);
-    MPI_Type_free(&MPI_particle_data);
-    MPI_Type_free(&MPI_particle_results);
     cfg.total_particles = total;
     cfg.length_per_rank = static_cast<int>(local);
     cfg.ram_gb = local * static_cast<double>(sizeof(t_particle)) / 1e9;

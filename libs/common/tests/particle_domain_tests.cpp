@@ -71,6 +71,17 @@ int main(int argc, char **argv)
             MPI_Abort(MPI_COMM_WORLD, 1);
         pepc_to_simple_particle_array(rank, &input, &particles, count);
         check(total == 10000);
+        check(count == total / ranks + (rank < total % ranks));
+        // Compare each rank's entire slice against the original restart.
+        const int64_t first = rank * (total / ranks) + std::min<int64_t>(rank, total % ranks);
+        std::ifstream reference(argv[1], std::ios::binary);
+        reference.seekg(128 + first * 216);
+        for (int64_t i = 0; i < count; ++i)
+        {
+            char bytes[216];
+            check(reference.read(bytes, sizeof(bytes)) &&
+                  std::memcmp(bytes, input + i, sizeof(bytes)) == 0);
+        }
         check(fit_particle_domain(particles, count, cfg, MPI_COMM_WORLD) == 0);
         check(std::abs(cfg.box_origin[0] - (-22490.512274739398)) < 1e-8);
         check(std::abs(cfg.box_length - 45081.157732007385) < 1e-8);
@@ -83,9 +94,6 @@ int main(int argc, char **argv)
             }
         std::free(input);
         std::free(particles);
-        MPI_Type_free(&MPI_particle_pepc);
-        MPI_Type_free(&MPI_particle_data);
-        MPI_Type_free(&MPI_particle_results);
     }
     int total_failures = 0;
     MPI_Allreduce(&failures, &total_failures, 1, MPI_INT, MPI_SUM, MPI_COMM_WORLD);

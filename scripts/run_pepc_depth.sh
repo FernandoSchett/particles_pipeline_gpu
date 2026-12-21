@@ -1,15 +1,12 @@
 #!/usr/bin/env bash
 # Run one isolated PEPC demonstration using the frozen profiling executable.
+# Pass --build as the second argument to compile a private snapshot instead.
 set -euo pipefail
 ulimit -c 0
 root="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$root"
 input="${1:-/p/scratch/pepcexa/chew1/particles_1e8}"
-campaign="${2:?Pass the restart path and a results/metrics/run_XXXXXX directory}"
-build="$(realpath "$campaign/.build")"
-binary="$build/src/gpu_mpi_p_sfc_exe"
-[[ -x "$binary" ]] && grep -qx 'P_SFC_COLLECT_METRICS:BOOL=ON' "$build/CMakeCache.txt" ||
-    { echo "Expected a collect_metrics snapshot with GPU executable" >&2; exit 1; }
+campaign="${2:?Pass a restart and either a metrics campaign directory or --build}"
 source "$root/scripts/python_env.sh"
 info="$("$PYTHON" py_apps/pepc_depth.py --inspect "$input")"
 IFS=$'\t' read -r count file <<< "$info"
@@ -30,6 +27,21 @@ if [[ "${PEPC_TRACE:-0}" == 1 ]]; then
 fi
 mkdir -p "$destination"
 out="$(mktemp -d "$(realpath "$destination")/run_XXXXXX")"
+if [[ "$campaign" == --build ]]; then
+    build="$out/.build"
+    (
+        source scripts/load_modules_gpu.sh
+        cmake -S "$root" -B "$build" -DCMAKE_BUILD_TYPE=Release \
+            -DP_SFC_ENABLE_VALIDATION=OFF -DBUILD_TESTING=OFF \
+            -DP_SFC_COLLECT_METRICS=ON -DP_SFC_PARTITION_AWARE=ON
+        cmake --build "$build" --target gpu_mpi_p_sfc_exe
+    ) 2>&1 | tee "$out/build.log"
+else
+    build="$(realpath "$campaign/.build")"
+fi
+binary="$build/src/gpu_mpi_p_sfc_exe"
+[[ -x "$binary" ]] && grep -qx 'P_SFC_COLLECT_METRICS:BOOL=ON' "$build/CMakeCache.txt" ||
+    { echo "Expected a collect_metrics snapshot with GPU executable" >&2; exit 1; }
 printf 'input=%s\nparticles=%s\nranks=%s\nncrit=%s\nmaxdepth=%s\nbinary=%s\n' \
     "$file" "$count" "$ranks" "$ncrit" "$depth" "$binary" | tee "$out/config.txt"
 echo "Results: $out"
