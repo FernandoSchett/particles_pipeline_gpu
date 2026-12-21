@@ -22,18 +22,29 @@ if ((count > 100000000)) && [[ "${ALLOW_LARGE_PEPC:-0}" != 1 ]]; then
     echo "Large restart ($count particles). Check replicated tree memory before setting ALLOW_LARGE_PEPC=1." >&2
     exit 1
 fi
-mkdir -p results/pepc
-out="$(mktemp -d "$root/results/pepc/run_XXXXXX")"
+destination="$root/results/pepc"
+launch=()
+if [[ "${PEPC_TRACE:-0}" == 1 ]]; then
+    destination="${PEPC_TRACE_DIR:-/p/scratch/pepcexa/$USER/pepc_diagnostics}"
+    GPU_TIME="${PEPC_TRACE_TIME:-00:05:00}"
+fi
+mkdir -p "$destination"
+out="$(mktemp -d "$(realpath "$destination")/run_XXXXXX")"
 printf 'input=%s\nparticles=%s\nranks=%s\nncrit=%s\nmaxdepth=%s\nbinary=%s\n' \
     "$file" "$count" "$ranks" "$ncrit" "$depth" "$binary" | tee "$out/config.txt"
 echo "Results: $out"
 (
     source scripts/load_modules_gpu.sh
     export P_SFC_RUN_MODE=profiling P_SFC_OUTPUT_DIR="$out" OMP_NUM_THREADS=1
+    if [[ "${PEPC_TRACE:-0}" == 1 ]]; then
+        mpicc -O2 -shared -fPIC scripts/diagnostics/pepc_trace.c -o "$out/trace.so"
+        launch=(env "LD_PRELOAD=$out/trace.so${LD_PRELOAD:+:$LD_PRELOAD}")
+        echo "Diagnostic only. Time limit: $GPU_TIME"
+    fi
     # power >= 4 disables full debug dumps. The restart header supplies N.
     srun --partition="${GPU_PARTITION:-dc-gpu}" --account="${ACCOUNT:-pepcexa}" \
         --time="${GPU_TIME:-01:00:00}" --nodes="$(((ranks + 3) / 4))" --ntasks="$ranks" \
         --ntasks-per-node="$((ranks < 4 ? ranks : 4))" --gpus-per-task=1 --cpus-per-task=1 \
-        --kill-on-bad-exit=1 "$binary" pepc_shape 4 67 strong table "$file" "$ncrit" "$depth"
+        --kill-on-bad-exit=1 "${launch[@]}" "$binary" pepc_shape 4 67 strong table "$file" "$ncrit" "$depth"
 ) 2>&1 | tee "$out/run.log"
 "$PYTHON" py_apps/pepc_depth.py --metrics "$out" --expected-particles "$count"
